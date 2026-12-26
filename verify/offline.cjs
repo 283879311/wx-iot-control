@@ -16,7 +16,7 @@ let page
 global.Page = config => {page=config}
 global.App = config => {assert.equal(typeof config.onHide,'function')}
 const manifest = require(root+'/app.json')
-assert.equal(manifest.tabBar.list.length,4)
+assert.equal(manifest.tabBar.list.length,3)
 for(const item of manifest.tabBar.list){
   assert(manifest.pages.includes(item.pagePath))
   for(const f of [item.iconPath,item.selectedIconPath])assert(fs.existsSync(path.join(root,f)))
@@ -29,7 +29,7 @@ for(const pagePath of manifest.pages){
   require(base+'.ts')
   assert(page)
   const wxml=fs.readFileSync(base+'.wxml','utf8')
-  for(const match of wxml.matchAll(/bind(?:tap|input)="([a-zA-Z]+)"/g)){
+  for(const match of wxml.matchAll(/bind(?:tap|input|change)="([a-zA-Z]+)"/g)){
     assert.equal(typeof page[match[1]],'function',pagePath+' '+match[1])
   }
 }
@@ -63,6 +63,12 @@ function respond(req){
   assert.equal(token,'mock-session')
   if(fault==='lost')return connection({deviceId:'test',connected:false})
   if(fault==='expired')return reply({ok:false,error:{code:'unauthorized',message:'auth_required'}})
+  if(cmd==='config.get'){
+    assert.deepEqual(args.domains,['mqtt'])
+    if(fault==='no-config')return reply({ok:false,error:{code:'unsupported'}})
+    return reply({ok:true,data:{mqtt:{mqtt_backend:'tb_selfhost',mqtt_host:'192.0.2.14',
+      mqtt_port:21883,mqtt_use_tls:false,connected:false,mqtt_token:'never-store-fixture',mqtt_token_set:true}}})
+  }
   if(cmd==='device.status')return reply({ok:true,data:{device_id:device,network:{sta_connected:true},mqtt:{connected:false}}})
   if(cmd==='io.get')return reply({ok:true,data:io})
   assert.equal(cmd,'io.set')
@@ -130,5 +136,9 @@ async function main(){
   assert.equal(devices().length,0)
   assert.equal(c.linked,false)
   console.log('PASS project references, codec and simulated BLE session')
+  await require('./remote.cjs')({item,writes,stored:()=>store})
+  await require('./cloud.cjs')({item,writes})
+  await require('./settings.cjs')()
+  await require('./import.cjs')({item,writes,setFault:v=>{fault=v}})
 }
 main().catch(err=>{console.error(err);process.exitCode=1}).finally(()=>c.disconnect())

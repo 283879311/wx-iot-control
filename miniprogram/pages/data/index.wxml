@@ -1,15 +1,17 @@
 <view class="page">
   <view class="eyebrow">状态快照</view><view class="heading">设备数据</view>
   <view class="card" wx:if="{{key}}">
-    <view class="row"><view class="flex title">{{name}}</view><button class="small" bindtap="refresh" disabled="{{busy}}" loading="{{busy}}">刷新</button></view>
+    <view class="row"><view class="flex title">{{name}}</view><button wx:if="{{available}}" class="small" bindtap="refresh" disabled="{{busy}}" loading="{{busy}}">刷新</button></view>
+    <view class="sub">{{route}}</view>
     <view class="sub" wx:if="{{updated}}">最近读取 {{updated}}</view>
     <view class="line row" wx:for="{{rows}}" wx:key="label"><text class="muted">{{item.label}}</text><text>{{item.value}}</text></view>
     <view class="note" wx:if="{{message}}">{{message}}</view>
-    <button class="soft" bindtap="open" disabled="{{busy}}">进入控制</button>
+    <button class="soft" bindtap="open" disabled="{{busy}}">{{available?'进入控制':'查看设备与连接方式'}}</button>
+    <button wx:if="{{message}}" class="soft" bindtap="connect">添加或连接设备</button>
   </view>
   <view wx:else class="card">
     <view class="title">连接设备查看数据</view><view class="sub">登录后可查看运行时间、网络和 MQTT 连接情况。</view>
     <button class="primary" bindtap="connect">前往连接</button>
   </view>
-  <view class="caption">数据通过蓝牙读取。设备 MQTT 已连接时，小程序仍需要单独的远程授权。</view>
+  <view class="caption">显示最近打开的设备。设备 MQTT 连接状态与本次读取通道分别显示。</view>
 </view>

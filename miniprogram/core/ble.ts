@@ -134,7 +134,7 @@ export class Ble {
     this.token=data.token
     this.expiry=Date.now()+data.expires_in*1000
   }
-  async request(cmd:string,args:Record<string,unknown>={},auth=true):Promise<any>{
+  async request(cmd:string,args:Record<string,unknown>={},auth=true,timeoutMs=cmd==='network.scan'?30000:20000):Promise<any>{
     const e=this.epoch
     await delay(Math.max(0,210-(Date.now()-this.last)))
     this.guard(e)
@@ -150,7 +150,7 @@ export class Ble {
         if(this.pending?.id!==id) return
         this.pending.finish(new Error('设备响应超时，请刷新确认'))
         if(!sent && this.epoch===e) void this.close()
-      },20000)
+      },timeoutMs)
       this.pending={id,finish:(err,value)=>{
         if(done) return
         done=true;clearTimeout(timer);this.pending=undefined

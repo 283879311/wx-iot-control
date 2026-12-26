@@ -4,7 +4,9 @@
   "private": true,
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
-    "test": "node verify/offline.cjs"
+    "test": "node verify/offline.cjs",
+    "demo": "node tools/demo.cjs",
+    "test:http": "node verify/http-demo.cjs"
   },
   "devDependencies": {
     "miniprogram-api-typings": "^4.0.0",

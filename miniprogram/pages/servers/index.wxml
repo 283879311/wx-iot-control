@@ -1,0 +1,37 @@
+<view class="page">
+  <view class="eyebrow">ThingsBoard · 开发版</view>
+  <view class="heading">{{editing ? (previous?'编辑服务器':'添加服务器'):'我的服务器'}}</view>
+  <block wx:if="{{!editing}}">
+    <view class="sub">默认服务器用于新设备。更换默认项不会迁移已有设备。</view>
+    <view class="card" wx:for="{{items}}" wx:key="origin">
+      <view class="row"><view class="title">{{item.name}}</view><text class="green">{{index===0?'默认 · ':''}}{{item.count}} 台</text></view>
+      <view class="sub">Web · {{item.origin}}</view>
+      <view class="sub" wx:if="{{item.mqttPort}}">MQTT · {{item.mqttHost}}:{{item.mqttPort}}</view>
+      <view class="line row">
+        <button class="small" data-index="{{index}}" bindtap="edit">编辑</button>
+        <button class="pill" wx:if="{{index!==0}}" data-index="{{index}}" data-action="default" bindtap="action">设为默认</button>
+        <button class="pill" disabled="{{item.count>0}}" data-index="{{index}}" data-action="remove" bindtap="action">移除</button>
+      </view>
+    </view>
+    <button class="primary" bindtap="add">＋ 添加服务器</button>
+  </block>
+  <block wx:else>
+    <view class="card">
+      <view class="title">小程序连接</view>
+      <input placeholder="名称，如工作室" value="{{name}}" data-field="name" bindinput="type" maxlength="32"/>
+      <input placeholder="Web API 的 IPv4:端口" value="{{address}}" disabled="{{locked || busy}}" data-field="address" bindinput="type"/>
+      <view class="sub">{{locked?'此地址已绑定设备。切换平台请新增服务器。':'使用 HTTP 测试地址，无需填写路径。'}}</view>
+      <button class="soft" loading="{{busy}}" disabled="{{busy}}" bindtap="test">测试 Web 连接</button>
+      <view class="note" wx:if="{{message}}">{{message}}</view>
+    </view>
+    <view class="card">
+      <view class="title">设备 MQTT 参数 · 可选</view>
+      <view class="sub">保存在本机，不会直接改动设备。</view>
+      <input placeholder="MQTT 主机" value="{{host}}" data-field="host" bindinput="type"/>
+      <input placeholder="MQTT 端口" type="number" value="{{port}}" data-field="port" bindinput="type"/>
+    </view>
+    <button class="primary" bindtap="save" disabled="{{busy}}">保存服务器</button>
+    <button class="soft" bindtap="cancel" disabled="{{busy}}">取消</button>
+  </block>
+  <view wx:if="{{!editing && message}}" class="note">{{message}}</view>
+</view>

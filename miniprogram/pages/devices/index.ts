@@ -1,13 +1,50 @@
-import {controller} from '../../core/controller'
+import {controller as c} from '../../core/controller'
 import {devices} from '../../core/devices'
-import {connect,detail} from '../../core/ui'
+import {servers} from '../../core/servers'
+import {connect,detail,explain} from '../../core/ui'
+import type {overview} from '../../core/overview'
+type Summary=Awaited<ReturnType<typeof overview>>
+function cards(){
+  const hosts=servers()
+  return devices().map(d=>({
+    key:d.key,name:d.name,deviceId:d.deviceId||'待核对身份',channel:c.label(d.key),
+    host:hosts.find(s=>s.origin===d.remote?.origin)?.name||'',
+    snapshot:null as Summary|null,
+    cloud:!!d.remote&&!c.isDemo(d.key)&&c.authorized(d.key),message:''
+  }))
+}
 Page({
-  data:{items:[] as ReturnType<typeof devices>,active:''},
+  data:{items:[] as ReturnType<typeof cards>,loading:false},
   off:undefined as undefined|(()=>void),
-  onShow(){this.sync();this.off=controller.watch(()=>this.sync())},
-  onHide(){this.off?.()},
-  onUnload(){this.off?.()},
-  sync(){this.setData({items:devices(),active:controller.current?.key||''})},
+  epoch:0,
+  onShow(){this.refresh();this.off=c.watch(()=>this.syncLabels())},
+  onHide(){this.epoch++;this.off?.()},
+  onUnload(){this.epoch++;this.off?.()},
+  syncLabels(){
+    this.data.items.forEach((d,i)=>{
+      this.setData({['items['+i+'].channel']:c.label(d.key)})
+    })
+  },
+  async refresh(){
+    const epoch=++this.epoch,items=cards()
+    this.setData({items,loading:true})
+    let cursor=0
+    const worker=async()=>{
+      while(epoch===this.epoch&&cursor<items.length){
+        const i=cursor++, item=items[i]
+        if(!item.cloud)continue
+        const prefix='items['+i+'].'
+        try{
+          const snapshot=await c.summary(item.key)
+          if(snapshot&&epoch===this.epoch)this.setData({[prefix+'snapshot']:snapshot})
+        }catch(err){
+          if(epoch===this.epoch)this.setData({[prefix+'message']:explain(err)})
+        }
+      }
+    }
+    try{await Promise.all([worker(),worker()])}
+    finally{if(epoch===this.epoch)this.setData({loading:false})}
+  },
   add:connect,
   open(e:WechatMiniprogram.TouchEvent){detail(e.currentTarget.dataset.key)}
 })

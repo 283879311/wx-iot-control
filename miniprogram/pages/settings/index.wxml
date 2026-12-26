@@ -1,0 +1,101 @@
+<view class="page">
+  <view class="eyebrow">{{deviceId || '云端设备'}} · {{route}}</view>
+  <view class="heading">{{section?title:name}}</view>
+  <view class="sub" wx:if="{{section}}">{{name}} · {{local?'已登录本机蓝牙':'未登录本机蓝牙'}}</view>
+  <block wx:if="{{!section}}">
+    <view class="card row" wx:for="{{menus}}" wx:key="domain" data-index="{{index}}" bindtap="open">
+      <view class="flex"><view class="title">{{item.title}}</view><view class="sub">{{item.desc}}</view></view>
+      <text class="green">进入  ›</text>
+    </view>
+    <view class="caption">Wi-Fi 和设备 MQTT 修改需要蓝牙登录。串口与数据路由可通过云端修改。</view>
+  </block>
+  <block wx:else>
+    <view class="row line">
+      <button class="pill" bindtap="back" disabled="{{busy}}">全部设置</button>
+      <button class="small" bindtap="reload" disabled="{{busy}}" loading="{{busy}}">刷新</button>
+    </view>
+    <view class="note" wx:if="{{message}}">{{message}}</view>
+    <button class="soft" wx:if="{{!local}}" disabled="{{busy}}" bindtap="login">连接此设备的蓝牙</button>
+    <block wx:if="{{loaded}}">
+      <view class="card" wx:if="{{section==='bluetooth'}}">
+        <view class="title">{{base.bt_device_name}}</view>
+        <view class="line">角色 · {{base.bt_role}} / {{base.runtime_mode}}</view>
+        <view class="line">广播 · {{base.adv_active?'进行中':'已停止'}}</view>
+        <view class="line">连接 · {{base.connected?'已连接':'未连接'}}</view>
+        <view class="line">广播重试 · {{base.adv_retry_count}}</view>
+        <view class="sub">最近错误 · {{base.last_error || '无'}}</view>
+      </view>
+      <view class="card" wx:if="{{section==='datapipe'}}">
+        <view class="title">转发方向</view>
+        <view class="sub">开关表示保存值，左侧显示当前实际生效状态。</view>
+        <view class="line row" wx:for="{{rows}}" wx:key="label">
+          <view class="flex">{{item.label}}<view class="sub">{{item.active?'已启用':'已关闭'}}</view></view>
+          <switch color="#007a69" checked="{{item.saved}}" data-index="{{index}}" bindchange="toggle" disabled="{{busy}}"/>
+        </view>
+        <view class="caption">回环 {{base.loopback?'开':'关'}} · MQTT 独占串口 {{base.mqtt_exclusive?'是':'否'}}</view>
+        <button class="primary" bindtap="save" disabled="{{busy}}">保存路由</button>
+      </view>
+      <block wx:if="{{section==='uart'}}">
+        <view class="card">
+          <view class="title">UART1 · 保存参数</view>
+          <view class="sub">波特率</view><input type="number" value="{{form.uart_baudrate}}" data-field="uart_baudrate" bindinput="edit" disabled="{{busy}}"/><picker mode="selector" range="{{choices.uart_data_bits}}" data-field="uart_data_bits" bindchange="pick" disabled="{{busy}}"><view class="line row"><text>数据位</text><text class="green">{{form.uart_data_bits}}  ›</text></view></picker>
+          <picker mode="selector" range="{{choices.uart_stop_bits}}" data-field="uart_stop_bits" bindchange="pick" disabled="{{busy}}"><view class="line row"><text>停止位</text><text class="green">{{form.uart_stop_bits}}  ›</text></view></picker>
+          <picker mode="selector" range="{{choices.uart_parity_mode}}" data-field="uart_parity_mode" bindchange="pick" disabled="{{busy}}"><view class="line row"><text>校验方式</text><text class="green">{{form.uart_parity_mode}}  ›</text></view></picker>
+          <view class="caption">none 无校验 · even 偶校验 · odd 奇校验。修改后整机将重启。</view>
+          <button class="primary" bindtap="save" disabled="{{busy}}">保存串口参数</button>
+        </view>
+        <view class="card">
+          <view class="title">驱动实际值</view>
+          <view class="sub" wx:if="{{runtime.active}}">{{runtime.active.baudrate}} · {{runtime.active.frame}}</view>
+          <view class="sub">RX {{runtime.rx_sequence}} 次 · TX {{runtime.tx_sequence}} 次</view>
+          <view class="sub">最近发送 {{runtime.last_bytes_sent}} 字节</view>
+          <view class="note">{{issue || '驱动与保存参数一致'}}</view>
+        </view>
+      </block>
+      <view class="card" wx:if="{{section==='mqtt'}}">
+        <view class="title">{{base.connected?'MQTT 已连接':'MQTT 未连接'}}</view>
+        <view class="sub">{{base.mqtt_backend}} · {{base.mqtt_host}}:{{base.mqtt_port}} · TLS {{base.mqtt_use_tls?'开':'关'}}</view>
+        <view class="sub">设备 Token {{base.mqtt_token_set?'已设置':'未设置'}} · 待发 {{base.outbox}}</view>
+        <view class="sub" wx:if="{{base.last_error}}">{{base.last_error}}</view>
+        <block wx:if="{{local}}">
+          <picker wx:if="{{hosts.length}}" range="{{hosts}}" range-key="name" mode="selector" bindchange="useServer" disabled="{{busy}}">
+            <view class="line green">从服务器列表带入 MQTT 主机与端口  ›</view>
+          </picker>
+          <picker mode="selector" range="{{choices.mqtt_backend}}" data-field="mqtt_backend" bindchange="pick" disabled="{{busy}}"><view class="line row"><text>接入方式</text><text class="green">{{form.mqtt_backend}}  ›</text></view></picker><view class="sub">MQTT 主机</view><input value="{{form.mqtt_host}}" data-field="mqtt_host" bindinput="edit" disabled="{{busy}}"/><view class="sub">MQTT 端口</view><input type="number" value="{{form.mqtt_port}}" data-field="mqtt_port" bindinput="edit" disabled="{{busy}}"/><view class="line row"><text>TLS</text><switch color="#007a69" checked="{{form.mqtt_use_tls}}" data-field="mqtt_use_tls" bindchange="edit" disabled="{{busy}}"/></view><view class="sub">设备 Token · 留空保持原值</view><input password maxlength="128" value="{{token}}" data-field="token" bindinput="edit" disabled="{{busy}}"/>
+          <view class="caption">这里填写设备接入令牌，手机端 API Key 请在设备详情单独绑定。</view>
+          <button class="primary" bindtap="save" disabled="{{busy}}">保存设备 MQTT</button>
+        </block>
+      </view>
+      <block wx:if="{{section==='network'}}">
+        <view class="card">
+          <view class="title">{{base.sta_ssid || '暂未配置'}}</view>
+          <view class="sub">保存的网络 · {{base.sta_use_static?'静态 IP':'DHCP'}}</view>
+          <view class="line">{{base.sta_has_ip?base.sta_ip:'未获取 IP'}}</view>
+          <view class="sub" wx:if="{{network && network.rssi_valid}}">信号强度 · {{network.rssi}} dBm</view>
+        <view class="sub" wx:if="{{network}}">实际连接 · {{network.connected_ssid || '未连接'}} · {{network.internet_verified?'互联网已验证':'互联网未验证'}}</view>
+        </view>
+        <block wx:if="{{local}}">
+          <view class="card">
+            <view class="title">切换 Wi-Fi</view>
+            <button class="soft" bindtap="scan" disabled="{{busy}}">扫描附近网络</button>
+            <picker wx:if="{{aps.length}}" range="{{aps}}" mode="selector" bindchange="chooseWifi" disabled="{{busy}}">
+              <view class="line green">选择扫描结果 · {{aps.length}} 个网络  ›</view>
+            </picker>
+            <view class="sub">网络名称</view><input value="{{ssid}}" data-field="ssid" bindinput="edit" disabled="{{busy}}"/><view class="sub">密码</view><input password maxlength="128" value="{{password}}" data-field="password" bindinput="edit" disabled="{{busy}}"/><button class="primary" bindtap="wifi" disabled="{{busy}}">试连并保存</button>
+            <button class="remove" wx:if="{{operation}}" bindtap="cancel" disabled="{{stopping}}">取消试连</button>
+          </view>
+          <view class="card">
+            <view class="row" bindtap="advanced"><view class="title">高级网络设置</view><text class="green">{{advanced?'收起':'展开'}}</text></view>
+            <block wx:if="{{advanced}}">
+              <view class="line row"><text>使用静态 IP</text><switch color="#007a69" checked="{{form.sta_use_static}}" data-field="sta_use_static" bindchange="edit" disabled="{{busy}}"/></view>
+              <block wx:if="{{form.sta_use_static}}">
+                <view class="sub">IP 地址</view><input value="{{form.sta_static_ip}}" data-field="sta_static_ip" bindinput="edit" disabled="{{busy}}"/><view class="sub">子网掩码</view><input value="{{form.sta_static_netmask}}" data-field="sta_static_netmask" bindinput="edit" disabled="{{busy}}"/><view class="sub">网关</view><input value="{{form.sta_static_gateway}}" data-field="sta_static_gateway" bindinput="edit" disabled="{{busy}}"/><view class="sub">DNS 1 · 留空不改</view><input value="{{form.sta_static_dns1}}" data-field="sta_static_dns1" bindinput="edit" disabled="{{busy}}"/><view class="sub">DNS 2 · 留空不改</view><input value="{{form.sta_static_dns2}}" data-field="sta_static_dns2" bindinput="edit" disabled="{{busy}}"/>
+              </block>
+              <button class="primary" bindtap="save" disabled="{{busy}}">保存地址设置</button>
+            </block>
+          </view>
+        </block>
+      </block>
+    </block>
+  </block>
+</view>

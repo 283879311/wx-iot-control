@@ -1,11 +1,45 @@
 {
-  "pages":["pages/devices/index","pages/data/index","pages/connect/index","pages/manage/index","pages/control/index"],
-  "window":{"navigationBarTitleText":"物联随控","navigationBarBackgroundColor":"#f4f7fa","navigationBarTextStyle":"black","backgroundColor":"#f4f7fa"},
-  "tabBar":{"color":"#647487","selectedColor":"#007a69","backgroundColor":"#ffffff","borderStyle":"white","list":[
-    {"pagePath":"pages/devices/index","text":"设备","iconPath":"assets/devices.png","selectedIconPath":"assets/devices-on.png"},
-    {"pagePath":"pages/data/index","text":"数据","iconPath":"assets/data.png","selectedIconPath":"assets/data-on.png"},
-    {"pagePath":"pages/connect/index","text":"连接","iconPath":"assets/connect.png","selectedIconPath":"assets/connect-on.png"},
-    {"pagePath":"pages/manage/index","text":"管理","iconPath":"assets/manage.png","selectedIconPath":"assets/manage-on.png"}
-  ]},
-  "style":"v2","sitemapLocation":"sitemap.json"
+  "pages": [
+    "pages/devices/index",
+    "pages/data/index",
+    "pages/connect/index",
+    "pages/manage/index",
+    "pages/control/index",
+    "pages/servers/index",
+    "pages/settings/index"
+  ],
+  "window": {
+    "navigationBarTitleText": "物联随控",
+    "navigationBarBackgroundColor": "#f4f7fa",
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#f4f7fa"
+  },
+  "tabBar": {
+    "color": "#647487",
+    "selectedColor": "#007a69",
+    "backgroundColor": "#ffffff",
+    "borderStyle": "white",
+    "list": [
+      {
+        "pagePath": "pages/devices/index",
+        "text": "设备",
+        "iconPath": "assets/devices.png",
+        "selectedIconPath": "assets/devices-on.png"
+      },
+      {
+        "pagePath": "pages/data/index",
+        "text": "数据",
+        "iconPath": "assets/data.png",
+        "selectedIconPath": "assets/data-on.png"
+      },
+      {
+        "pagePath": "pages/manage/index",
+        "text": "管理",
+        "iconPath": "assets/manage.png",
+        "selectedIconPath": "assets/manage-on.png"
+      }
+    ]
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json"
 }

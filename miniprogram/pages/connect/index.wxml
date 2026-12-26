@@ -1,20 +1,42 @@
 <view class="page">
-  <view class="eyebrow">BLE · 近场连接</view>
-  <view class="heading">{{active?'已连接':candidate?'确认设备':'附近设备'}}</view>
+  <view class="eyebrow">{{dev?'设备接入 · 开发版':'BLE · 近场连接'}}</view>
+  <view class="heading">{{active?'已连接':candidate?'确认设备':'添加设备'}}</view>
+  <view class="note" wx:if="{{pair}}">正在为「{{pairName}}」关联备用蓝牙，请选择同一台设备。</view>
+  <view class="card" wx:if="{{dev && !pair}}">
+    <view class="eyebrow">推荐 · 已联网设备</view>
+    <view class="title">从 ThingsBoard 添加</view>
+    <view class="sub">输入设备 UUID 和单设备 API Key，优先从云端读取信息。</view>
+    <button class="primary" disabled="{{busy || scanning}}" bindtap="toggleRemote">{{remote?'收起':'添加云端设备'}}</button>
+    <block wx:if="{{remote}}">
+      <picker wx:if="{{hosts.length}}" mode="selector" range="{{hosts}}" range-key="name" bindchange="choose" disabled="{{busy}}">
+        <view class="line row"><text>选择服务器</text><text class="green">从列表选择  ›</text></view>
+      </picker>
+      <input placeholder="Web API 的 IPv4:端口" value="{{endpoint}}" bindinput="hostInput" disabled="{{busy}}"/>
+      <view class="sub green" bindtap="manageServers">管理服务器  ›</view>
+      <input placeholder="平台设备 UUID" value="{{uuid}}" bindinput="uuidInput" disabled="{{busy}}"/>
+      <input placeholder="核对设备标识（可选）" value="{{expected}}" bindinput="expectedInput" disabled="{{busy}}"/>
+      <input password maxlength="1024" placeholder="临时单设备 API Key" value="{{secret}}" bindinput="secretInput" disabled="{{busy}}"/>
+      <view class="row line"><text>在本机记住此设备授权</text><switch color="#007a69" checked="{{keep}}" bindchange="keepKey" disabled="{{busy}}"/></view>
+      <view class="sub">勾选后，测试 Key 将保存在本机。HTTP 使用明文传输。</view>
+      <button class="primary" loading="{{busy}}" disabled="{{busy || scanning}}" bindtap="testRemote">读取并添加</button>
+    </block>
+  </view>
+  <view class="note" wx:if="{{message}}">{{message}}</view>
   <view class="card" wx:if="{{candidate}}">
     <view class="title">{{candidate.name}}</view>
     <view class="sub">{{candidate.deviceId}} · {{candidate.firmware}}</view>
     <view wx:if="{{!active}}">
-      <view class="caption">请核对设备标识后输入设备管理员凭据，密码不会保存在手机上。</view>
+      <view class="caption">请核对设备标识后输入设备管理员凭据，密码不会保存在手机上。登录后将读取 MQTT 主机和端口，保存到本机设备记录。</view>
       <input placeholder="设备管理员账号" bindinput="username" value="{{username}}" disabled="{{busy}}"/>
       <input password placeholder="设备密码" bindinput="password" value="{{password}}" disabled="{{busy}}"/>
       <button class="primary" bindtap="login" loading="{{busy}}" disabled="{{busy}}">登录并保存到本机</button>
     </view>
+    <button wx:elif="{{pair}}" class="primary" bindtap="merge">关联这台已登录设备</button>
     <button wx:else class="primary" bindtap="open">进入控制</button>
   </view>
   <view wx:if="{{!linked}}">
     <view class="card">
-      <view class="title">蓝牙扫描</view>
+      <view class="title">添加附近设备</view>
       <view class="sub">靠近已通电的设备，允许微信使用蓝牙。扫描持续 8 秒。</view>
       <button class="primary" wx:if="{{!scanning}}" loading="{{busy}}" disabled="{{busy}}" bindtap="scan">开始扫描</button>
       <button class="soft" wx:else bindtap="stop">停止扫描</button>
@@ -22,5 +44,11 @@
     <view wx:for="{{list}}" wx:key="handle" class="card row" bindtap="select" data-id="{{item.handle}}"><view class="flex"><view class="title">{{item.name}}</view><text class="sub">标识末段 {{item.hint}} · {{item.rssi}} dBm</text></view><text class="green">选择  ›</text></view>
   </view>
   <button class="soft" wx:else bindtap="close" disabled="{{busy}}">断开连接</button>
-  <view class="note" wx:if="{{message}}">{{message}}</view>
+  <view class="card" wx:if="{{dev && !pair}}">
+    <view class="eyebrow">开发版 · HTTP</view>
+    <view class="title">本机演示</view>
+    <view class="sub">在电脑上启动模拟服务后，使用开发者工具体验控制和状态回读。无需蓝牙或真实设备。</view>
+    <button class="soft" bindtap="demo" disabled="{{busy || scanning}}">连接模拟控制器</button>
+    <view class="caption">仅限本机演示，不操作实际设备。</view>
+  </view>
 </view>

@@ -1,7 +1,9 @@
 <view class="page">
-  <view class="eyebrow">{{active?'蓝牙已连接':'未连接或登录已过期'}}</view>
-  <view class="heading">{{name}}</view>
+  <view class="eyebrow">{{route}}</view>
+  <view class="row"><view class="heading flex">{{name}}</view><button wx:if="{{!demo}}" class="small" bindtap="settings" disabled="{{busy}}">设备设置</button></view>
   <view class="sub">{{deviceId}} · {{firmware}}</view>
+  <view class="note" wx:if="{{demo}}">本机模拟 · 开关只改变电脑中的模拟状态</view>
+  <view class="sub" wx:if="{{onlyRemote ? !demo : false}}">云端设备 · 未关联蓝牙</view>
   <view class="card" wx:if="{{active}}">
     <view class="row"><view class="title">输出与输入</view><button class="small" loading="{{busy}}" disabled="{{busy}}" bindtap="refresh">刷新</button></view>
     <view wx:if="{{io}}">
@@ -16,12 +18,43 @@
       <view class="line row"><text>数字输入</text><text class="{{io.input_active?'green':'muted'}}">{{io.input_active?'已触发':'未触发'}}</text></view>
       <view class="caption">设备反馈 · {{updated}} · 序号 {{io.io_seq}}</view>
     </view>
-    <view class="note" wx:if="{{message}}">{{message}}</view>
+
   </view>
-  <view wx:else class="card">
+  <view wx:elif="{{demo}}" class="card">请在开发版打开本机演示。</view>
+  <view wx:elif="{{!bound}}" class="card">
     <view class="title">连接后即可控制</view>
-    <view class="sub">请在连接页选择 {{deviceId}} 并登录。</view>
+    <view class="sub">请在附近选择 {{deviceId}} 并登录。</view>
     <button class="primary" bindtap="connect">前往连接</button>
+  </view>
+  <view class="note" wx:if="{{message}}">{{message}}</view>
+  <button wx:if="{{nearby}}" class="soft" bindtap="connect" disabled="{{busy}}">前往蓝牙连接</button>
+  <view class="card" wx:if="{{demo ? false : (remoteEnabled || bound)}}">
+    <view class="title">云端连接 · {{serverName || "ThingsBoard"}}</view>
+    <view class="sub" wx:if="{{bound}}">{{endpoint}} · {{keep?'授权已记住':authorized?'仅本次授权':'待更新授权'}}</view>
+    <view class="sub" wx:if="{{!remoteEnabled}}">此版本尚未启用平台接入。</view>
+    <block wx:else>
+      <view class="sub" wx:if="{{brokerInfo}}">{{brokerInfo}}</view>
+      <view class="sub" wx:if="{{!bound && endpoint}}">Web API · {{endpoint}}</view>
+      <view class="sub">{{hint}}</view>
+      <button class="primary" wx:if="{{local && suggested}}" bindtap="useExisting" disabled="{{busy}}">关联已有设备「{{suggestedName}}」</button>
+      <button class="soft" wx:if="{{local}}" bindtap="importBroker" disabled="{{busy}}">重新读取设备云端配置</button>
+      <button class="soft" bindtap="toggleGrant" disabled="{{busy}}">{{showGrant?'取消':bound?'更新授权':'绑定远程设备'}}</button>
+      <block wx:if="{{showGrant}}">
+        <picker wx:if="{{hosts.length && !bound}}" mode="selector" range="{{hosts}}" range-key="name" bindchange="choose" disabled="{{busy}}">
+        <view class="line row"><text>选择服务器</text><text class="green">从列表选择  ›</text></view>
+      </picker>
+        <view class="sub">小程序 Web API 地址（可修改未绑定地址）</view>
+        <input placeholder="平台 IPv4:端口（Web API）" value="{{endpoint}}" bindinput="enterEndpoint" disabled="{{bound || busy}}"/>
+        <input placeholder="ThingsBoard 设备 UUID" value="{{uuid}}" bindinput="enterUuid" disabled="{{bound || busy}}"/>
+        <input password placeholder="单设备 API Key" value="{{secret}}" bindinput="enterKey" maxlength="1024" disabled="{{busy}}"/>
+        <view class="row line"><text>在本机记住此设备授权</text><switch color="#007a69" checked="{{keep}}" bindchange="keepKey" disabled="{{busy}}"/></view>
+      <view class="sub">HTTP 明文测试，仅使用单设备 API Key。请勿填写 MQTT Token 或管理员密钥。</view>
+        <button class="primary" bindtap="authorize" disabled="{{busy}}">核对身份并授权</button>
+      </block>
+    </block>
+    <button wx:if="{{bound && onlyRemote && deviceId}}" class="soft" bindtap="pair" disabled="{{busy}}">关联备用蓝牙</button>
+    <button wx:if="{{bound && authorized}}" class="remove" bindtap="clearKey" disabled="{{busy}}">清除本机授权</button>
+    <button wx:if="{{bound ? !onlyRemote : false}}" class="remove" bindtap="unbind" disabled="{{busy}}">解除本机远程绑定</button>
   </view>
   <view class="card">
     <view class="title">本机名称</view>

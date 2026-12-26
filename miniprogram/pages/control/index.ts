@@ -1,10 +1,15 @@
+import {bindingHint,existingCloud} from '../../core/cloudHint'
+import {servers} from '../../core/servers'
+import {NeedNearby} from '../../core/channel'
+import {isDevelopment} from '../../core/testEndpoint'
 import {controller as c} from '../../core/controller'
 import type {Outputs} from '../../core/controller'
 import {find,rename} from '../../core/devices'
-import {confirm,connect,explain,home} from '../../core/ui'
+import {confirm,explain,home} from '../../core/ui'
 type Field='relay_on'|'led_on'
 Page({
-  data:{key:'',name:'',draft:'',deviceId:'',firmware:'',active:false,busy:false,
+  data:{suggested:'',suggestedName:'',local:false,brokerInfo:'',hint:'',hosts:[] as ReturnType<typeof servers>,keep:false,authorized:false,serverName:'',onlyRemote:false,route:'',bound:false,demo:false,endpoint:'',remoteEnabled:false,uuid:'',secret:'',showGrant:false,nearby:false,
+    key:'',name:'',draft:'',deviceId:'',firmware:'',active:false,busy:false,
     io:null as Outputs|null,message:'',updated:''},
   off:undefined as undefined|(()=>void),
   epoch:0,
@@ -12,19 +17,110 @@ Page({
   onShow(){
     const item=find(this.data.key)
     if(!item){home();return}
-    this.setData({name:item.name,draft:item.name,deviceId:item.deviceId,firmware:item.firmware})
-    this.off=c.watch(()=>this.sync())
+    this.setData({name:item.name,draft:item.name,deviceId:item.deviceId,firmware:item.firmware,onlyRemote:!item.handle})
+    c.select(item.key)
+    this.off=c.watch(()=>{if(!this.data.busy){if(!c.authorized(item.key))this.sync();else this.setData({route:c.label(item.key),local:c.current?.key===item.key})}})
     this.sync()
     if(this.data.active) this.refresh()
   },
   leave(){this.off?.();this.epoch++},
-  onHide(){this.leave()},
+  onHide(){this.leave();this.setData({secret:'',showGrant:false})},
   onUnload(){this.leave()},
+  suggestion(endpoint:string){
+    const d=find(this.data.key)
+    const cloud=d&&existingCloud(d,endpoint)
+    return cloud&&c.authorized(cloud.key)?{suggested:cloud.key,suggestedName:cloud.name}:{suggested:'',suggestedName:''}
+  },
+  async useExisting(){
+    const {key,suggested,endpoint}=this.data,epoch=this.epoch
+    const record=find(suggested)
+    if(!record?.remote||this.data.busy||c.current?.key!==key)return
+    if(!await confirm('关联已有云端设备','请核对实物与平台。将本机蓝牙记录合并到「'+record.name+'」'+
+      '（'+endpoint+'，UUID 末六位 '+record.remote.uuid.slice(-6)+'），保留其名称与授权。'))return
+    if(epoch!==this.epoch||c.current?.key!==key||this.suggestion(endpoint).suggested!==suggested)return
+    this.setData({busy:true,secret:''})
+    try{
+      await c.pairCurrent(suggested)
+      if(epoch===this.epoch)wx.redirectTo({url:'/pages/control/index?key='+encodeURIComponent(suggested),fail:()=>home()})
+    }catch(err){if(epoch===this.epoch)this.setData({busy:false,message:explain(err)})}
+  },
   sync(){
     this.epoch++
-    this.setData({active:c.current?.key===this.data.key,io:null,message:'',busy:false,updated:''})
+    const key=this.data.key,d=find(key)
+    if(!d)return
+    const target=d.remote,hosts=servers(),hint=bindingHint(d,hosts)
+    this.setData({...this.suggestion(hint.endpoint),hosts,keep:c.remembered(key),authorized:c.authorized(key),
+      serverName:hosts.find(s=>s.origin===target?.origin)?.name||'',active:c.ready(key),route:c.label(key),bound:!!target,uuid:target?.uuid||'',
+      demo:c.isDemo(key),remoteEnabled:isDevelopment(),endpoint:hint.endpoint,
+      local:c.current?.key===key,brokerInfo:hint.info,hint:hint.tip,
+      io:null,message:'',busy:false,updated:'',nearby:false,showGrant:false,secret:''})
   },
-  connect,
+  connect(){wx.navigateTo({url:'/pages/connect/index?back='+encodeURIComponent(this.data.key)})},
+  settings(){wx.navigateTo({url:"/pages/settings/index?key="+encodeURIComponent(this.data.key)})},
+  choose(e:{detail:{value:string}}){
+    const endpoint=this.data.hosts[Number(e.detail.value)].origin.slice(7)
+    this.setData({...this.suggestion(endpoint),endpoint,secret:'',uuid:'',hint:'已手动选择服务器。'})
+  },
+  keepKey(e:{detail:{value:boolean}}){this.setData({keep:e.detail.value})},
+  pair(){
+    wx.navigateTo({url:'/pages/connect/index?pair='+encodeURIComponent(this.data.key)})
+  },
+  async clearKey(){
+    if(!await confirm('清除本机授权','保留设备记录。再次远程控制需输入 API Key。'))return
+    try{c.clearKey(this.data.key);this.sync()}catch(err){this.setData({message:explain(err)})}
+  },
+  async importBroker(){
+    if(this.data.busy)return
+    const {key}=this.data,epoch=this.epoch
+    this.setData({busy:true,secret:'',message:'正在通过蓝牙读取 MQTT 配置…'})
+    let message='已更新本机记录，未修改设备'
+    try{await c.readBroker(key)}
+    catch(err){message=explain(err)}
+    if(this.epoch!==epoch)return
+    const d=find(key)
+    if(!d)return
+    const hosts=servers(),hint=bindingHint(d,hosts)
+    const local=c.current?.key===key
+    this.setData({...this.suggestion(hint.endpoint),hosts,endpoint:hint.endpoint,brokerInfo:hint.info,hint:hint.tip,message,
+      local,active:c.ready(key),route:c.label(key),busy:false,uuid:d.remote?.uuid||''})
+    if(!this.data.active)this.setData({io:null,updated:''})
+  },
+  toggleGrant(){this.setData({showGrant:!this.data.showGrant,secret:''})},
+  enterEndpoint(e:{detail:{value:string}}){this.setData({suggested:'',suggestedName:'',endpoint:e.detail.value,secret:'',hint:'请核对手动输入的 Web 地址。'})},
+  enterUuid(e:{detail:{value:string}}){this.setData({uuid:e.detail.value})},
+  enterKey(e:{detail:{value:string}}){this.setData({secret:e.detail.value})},
+  async authorize(){
+    if(this.data.busy)return
+    const {key,uuid,secret,endpoint,keep}=this.data,epoch=this.epoch
+    if(!endpoint||!uuid.trim()||!secret.trim()){
+      this.setData({message:'请补齐 Web 地址、设备 UUID 和单设备 API Key'})
+      return
+    }
+    this.setData({busy:true})
+    if(!this.data.bound&&!await confirm('确认云端地址','请确认 '+endpoint+' 是该设备的 ThingsBoard Web API。确认后将用输入的 Key 核对远程身份。')){
+      if(epoch===this.epoch)this.setData({busy:false})
+      return
+    }
+    if(epoch!==this.epoch)return
+    this.setData({secret:'',message:'正在核对远程身份…',io:null})
+    try{
+      await c.authorize(key,uuid,secret,endpoint,keep)
+      if(epoch!==this.epoch)return
+      this.sync()
+      await this.refresh()
+    }catch(err){
+      if(epoch===this.epoch){
+        this.sync()
+        this.setData({...this.suggestion(endpoint),message:explain(err),showGrant:true,uuid,endpoint,hint:'请核对 Web 地址与设备授权。'})
+      }
+    }
+  },
+  async unbind(){
+    if(this.data.busy||!await confirm('解除本机远程绑定','本机将移除远程目标和本次授权。平台上的 Key 需另行撤销。'))return
+    this.setData({busy:true})
+    try{await c.unbind(this.data.key);this.sync();if(this.data.active)await this.refresh()}
+    catch(err){this.setData({busy:false,message:explain(err)})}
+  },
   refresh(){return this.run()},
   change(e:WechatMiniprogram.TouchEvent){
     const {field,value}=e.currentTarget.dataset
@@ -34,15 +130,25 @@ Page({
   async run(field?:Field,value=false){
     if(!this.data.active||this.data.busy) return
     const epoch=this.epoch, key=this.data.key
-    this.setData({busy:true,message:field?'正在等待设备确认…':'正在读取状态…'})
+    this.setData({busy:true,nearby:false,message:field?'正在等待设备确认…':'正在读取状态…'})
     try{
       const io=field ? await c.set(key,field,value) : await c.read(key)
       if(epoch!==this.epoch) return
       const updated=new Date().toTimeString().slice(0,8)
       const message=field ? (io[field]===value?'设备已确认':'返回状态与设置不一致，请刷新') : ''
-      this.setData({io,updated,message})
+      this.setData({io,updated,message,route:c.label(key),deviceId:find(key)?.deviceId||'',firmware:find(key)?.firmware||''})
     }catch(err){
-      if(epoch===this.epoch) this.setData({io:null,updated:'',message:explain(err)+(field?'。请刷新核实结果。':'')})
+      if(epoch!==this.epoch)return
+      this.setData({local:c.current?.key===key,keep:c.remembered(key),authorized:c.authorized(key),active:c.ready(key),route:c.label(key),io:null,updated:'',message:explain(err)})
+      if(err instanceof NeedNearby){
+        this.setData({message:'远程不可达，正在尝试附近的设备…',nearby:true})
+        try{
+          await c.nearby(key)
+          if(epoch===this.epoch)this.setData({message:'已找到目标设备，请前往连接页登录蓝牙。'})
+        }catch(failure){
+          if(epoch===this.epoch)this.setData({message:'远程不可达。'+explain(failure)})
+        }
+      }
     }finally{if(epoch===this.epoch)this.setData({busy:false})}
   },
   edit(e:{detail:{value:string}}){this.setData({draft:e.detail.value})},

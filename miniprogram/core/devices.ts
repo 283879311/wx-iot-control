@@ -1,3 +1,5 @@
+import type {BrokerSnapshot} from './cloudHint'
+import type {Target} from './thingsboard'
 // 只保存用户确认过的本地记录。短尾号与手机平台句柄都不充当全局 UID。
 export interface Device {
   key:string
@@ -5,6 +7,11 @@ export interface Device {
   name:string
   deviceId:string
   uid?:string
+  remote?:Target
+  broker?:BrokerSnapshot
+  brokerStale?:boolean
+  confirmedBroker?:{host:string,port:number}
+  pendingIdentity?:boolean
   firmware:string
   build:string
 }
@@ -17,8 +24,8 @@ export function find(key:string) { return devices().find(item=>item.key===key) }
 function save(updated:Device[]) {
   try { wx.setStorageSync(DB,updated) } catch (_) { throw new Error('本机存储失败，请检查可用空间') }
 }
-export function remember(item:Device) {
-  save([item,...devices().filter(d=>d.key!==item.key)])
+export function remember(item:Device,mergedKey='') {
+  save([item,...devices().filter(d=>d.key!==item.key&&d.key!==mergedKey)])
 }
 export function rename(key:string,name:string) {
   const item=find(key)
