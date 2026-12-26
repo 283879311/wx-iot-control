@@ -1,0 +1,32 @@
+<view class="page">
+  <view class="eyebrow">{{active?'蓝牙已连接':'未连接或登录已过期'}}</view>
+  <view class="heading">{{name}}</view>
+  <view class="sub">{{deviceId}} · {{firmware}}</view>
+  <view class="card" wx:if="{{active}}">
+    <view class="row"><view class="title">输出与输入</view><button class="small" loading="{{busy}}" disabled="{{busy}}" bindtap="refresh">刷新</button></view>
+    <view wx:if="{{io}}">
+      <view class="line row">
+        <view class="flex">继电器<view class="sub">{{io.relay_on?'开启':'关闭'}}</view></view>
+        <button class="pill {{io.relay_on?'on':''}}" data-field="relay_on" data-value="{{!io.relay_on}}" disabled="{{busy}}" bindtap="change">{{io.relay_on?'关闭':'开启'}}</button>
+      </view>
+      <view class="line row">
+        <view class="flex">指示灯<view class="sub">{{io.led_on?'开启':'关闭'}}</view></view>
+        <button class="pill {{io.led_on?'on':''}}" data-field="led_on" data-value="{{!io.led_on}}" disabled="{{busy}}" bindtap="change">{{io.led_on?'关闭':'开启'}}</button>
+      </view>
+      <view class="line row"><text>数字输入</text><text class="{{io.input_active?'green':'muted'}}">{{io.input_active?'已触发':'未触发'}}</text></view>
+      <view class="caption">设备反馈 · {{updated}} · 序号 {{io.io_seq}}</view>
+    </view>
+    <view class="note" wx:if="{{message}}">{{message}}</view>
+  </view>
+  <view wx:else class="card">
+    <view class="title">连接后即可控制</view>
+    <view class="sub">请在连接页选择 {{deviceId}} 并登录。</view>
+    <button class="primary" bindtap="connect">前往连接</button>
+  </view>
+  <view class="card">
+    <view class="title">本机名称</view>
+    <input bindinput="edit" maxlength="28" value="{{draft}}" placeholder="例如，工作台"/>
+    <button class="soft" disabled="{{busy || draft===name}}" bindtap="save">保存名称</button>
+  </view>
+  <button class="remove" disabled="{{busy}}" bindtap="forget">从本机移除</button>
+</view>
