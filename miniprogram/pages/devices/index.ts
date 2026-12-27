@@ -7,7 +7,7 @@ type Summary=Awaited<ReturnType<typeof overview>>
 function cards(){
   const hosts=servers()
   return devices().map(d=>({
-    key:d.key,name:d.name,deviceId:d.deviceId||'待核对身份',channel:c.label(d.key),
+    key:d.key,name:d.name,demo:c.isDemo(d.key),deviceId:d.deviceId||'待核对身份',channel:c.label(d.key),
     host:hosts.find(s=>s.origin===d.remote?.origin)?.name||'',
     snapshot:null as Summary|null,
     cloud:!!d.remote&&!c.isDemo(d.key)&&c.authorized(d.key),message:''
@@ -17,7 +17,18 @@ Page({
   data:{items:[] as ReturnType<typeof cards>,loading:false},
   off:undefined as undefined|(()=>void),
   epoch:0,
-  onShow(){this.refresh();this.off=c.watch(()=>this.syncLabels())},
+  onShow(){
+    this.refresh()
+    this.off=c.watch(event=>{
+      this.syncLabels()
+      if(!event)return
+      const index=this.data.items.findIndex(item=>item.key===event.key)
+      if(index<0)return
+      const prefix='items['+index+'].'
+      this.setData({[prefix+'message']:event.message,[prefix+'cloud']:c.authorized(event.key)})
+      if(event.io)this.setData({[prefix+'snapshot']:null})
+    })
+  },
   onHide(){this.epoch++;this.off?.()},
   onUnload(){this.epoch++;this.off?.()},
   syncLabels(){
@@ -44,6 +55,10 @@ Page({
     }
     try{await Promise.all([worker(),worker()])}
     finally{if(epoch===this.epoch)this.setData({loading:false})}
+  },
+  settings(e:WechatMiniprogram.TouchEvent){
+    const key=e.currentTarget.dataset.key
+    if(key&&!c.isDemo(key))wx.navigateTo({url:'/pages/settings/index?key='+encodeURIComponent(key)})
   },
   add:connect,
   open(e:WechatMiniprogram.TouchEvent){detail(e.currentTarget.dataset.key)}

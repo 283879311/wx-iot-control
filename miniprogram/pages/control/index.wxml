@@ -1,7 +1,7 @@
 <view class="page">
   <view class="eyebrow">{{route}}</view>
   <view class="row"><view class="heading flex">{{name}}</view><button wx:if="{{!demo}}" class="small" bindtap="settings" disabled="{{busy}}">设备设置</button></view>
-  <view class="sub">{{deviceId}} · {{firmware}}</view>
+  <view class="sub">{{deviceId}} · {{firmware}} · {{build}}</view>
   <view class="note" wx:if="{{demo}}">本机模拟 · 开关只改变电脑中的模拟状态</view>
   <view class="sub" wx:if="{{onlyRemote ? !demo : false}}">云端设备 · 未关联蓝牙</view>
   <view class="card" wx:if="{{active}}">
@@ -23,27 +23,35 @@
   <view wx:elif="{{demo}}" class="card">请在开发版打开本机演示。</view>
   <view wx:elif="{{!bound}}" class="card">
     <view class="title">连接后即可控制</view>
-    <view class="sub">请在附近选择 {{deviceId}} 并登录。</view>
-    <button class="primary" bindtap="connect">前往连接</button>
+    <view class="sub">{{remoteEnabled?'可在下方填写设备 Token，也可在附近登录蓝牙。':'请在附近选择这台设备并登录。'}}</view>
+    <button class="primary" bindtap="connect">连接备用蓝牙</button>
   </view>
   <view class="note" wx:if="{{message}}">{{message}}</view>
   <button wx:if="{{nearby}}" class="soft" bindtap="connect" disabled="{{busy}}">前往蓝牙连接</button>
   <view class="card" wx:if="{{demo ? false : (remoteEnabled || bound)}}">
     <view class="title">云端连接 · {{serverName || "ThingsBoard"}}</view>
-    <view class="sub" wx:if="{{bound}}">{{endpoint}} · {{keep?'授权已记住':authorized?'仅本次授权':'待更新授权'}}</view>
+    <view class="sub" wx:if="{{bound}}">{{endpoint}} · {{saved?'授权已记住':authorized?'仅本次授权':'待更新授权'}}</view>
     <view class="sub" wx:if="{{!remoteEnabled}}">此版本尚未启用平台接入。</view>
     <block wx:else>
+      <view class="sub" wx:if="{{authorized && !usingToken && !expires}}">用户身份 · API Key</view>
+      <view class="sub" wx:if="{{local && !authorized}}">{{capability}}</view>
+      <view class="note" wx:if="{{!bound && uuid && !authorized}}">已同步设备 UUID。首次蓝牙自动绑定需更换出厂密码，也可手动填写设备 Token。</view>
+      <view class="sub" wx:if="{{bound && !authorized && !onlyRemote}}">可直接用设备 Token 更新授权。</view>
+      <button class="soft" wx:if="{{bound && !authorized && !local && !onlyRemote}}" bindtap="connect" disabled="{{busy}}">连接备用蓝牙</button>
+      <button wx:if="{{local && bound && !authorized && !active}}" class="soft" bindtap="useLocal" disabled="{{busy}}">本次使用蓝牙控制</button>
       <view class="sub" wx:if="{{brokerInfo}}">{{brokerInfo}}</view>
       <view class="sub" wx:if="{{!bound && endpoint}}">Web API · {{endpoint}}</view>
       <view class="sub">{{hint}}</view>
       <view class="sub" wx:if="{{!bound && uuid}}">设备 UUID · {{uuid}}</view>
       <button class="primary" wx:if="{{local && suggested}}" bindtap="useExisting" disabled="{{busy}}">关联已有设备「{{suggestedName}}」</button>
-      <button class="soft" wx:if="{{local}}" bindtap="importBroker" disabled="{{busy}}">重新读取设备云端配置</button>
-      <block wx:if="{{(bound || local) && (!authorized || showGrant)}}">
-        <view class="row line"><text>在本机记住此设备授权</text><switch color="#007a69" checked="{{keep}}" bindchange="keepKey" disabled="{{busy}}"/></view>
-      <view class="sub">HTTP 明文测试，仅使用单设备 API Key。请勿填写 MQTT Token 或管理员密钥。</view>
-        <button class="primary" disabled="{{busy}}" bindtap="scanAuthorization">扫描设备授权码</button>
+      <block wx:if="{{usingToken || expires || (local && !authorized)}}">
+        <view class="row line"><text>记住此设备的云端授权</text><switch color="#007a69" checked="{{keepAuto}}" bindchange="keepAutoKey" disabled="{{busy}}"/></view>
+        <view class="sub green" wx:if="{{usingToken}}">固定 Device Access Token · 无需续期</view>
+        <view class="sub" wx:elif="{{expires}}">旧授权至 {{expires}}。登录蓝牙可升级为固定 Token。</view>
+        <view class="note error" wx:if="{{saveFailed}}">本机保存失败，请检查可用空间后重新开启。</view>
+        <view class="sub" wx:else>{{keepAuto?'有效期内重开可直接控制，无需扫描蓝牙。':'仅本次有效，重开小程序后需要重新授权。'}}</view>
       </block>
+      <button class="soft" wx:if="{{local && (!authorized || expires)}}" bindtap="importBroker" disabled="{{busy}}">{{expires?'通过蓝牙升级为固定 Token':'通过蓝牙绑定设备 Token'}}</button>
       <button class="soft" bindtap="toggleGrant" disabled="{{busy}}">{{showGrant?'取消':bound?'更新授权':'手动填写授权'}}</button>
       <block wx:if="{{showGrant}}">
         <picker wx:if="{{hosts.length && !bound}}" mode="selector" range="{{hosts}}" range-key="name" bindchange="choose" disabled="{{busy}}">
@@ -51,9 +59,17 @@
       </picker>
         <view class="sub">小程序 Web API 地址（可修改未绑定地址）</view>
         <input placeholder="平台 IPv4:端口（Web API）" value="{{endpoint}}" bindinput="enterEndpoint" disabled="{{bound || busy}}"/>
-        <input placeholder="ThingsBoard 设备 UUID" value="{{uuid}}" bindinput="enterUuid" disabled="{{bound || busy}}"/>
-        <input password placeholder="单设备 API Key" value="{{secret}}" bindinput="enterKey" maxlength="1024" disabled="{{busy}}"/>
-        <button class="primary" bindtap="authorize" disabled="{{busy}}">核对身份并授权</button>
+        <view class="row line"><text>{{tokenMode?'设备身份 · Access Token':'用户身份 · API Key'}}</text>
+        <button class="small" bindtap="changeMode" disabled="{{busy}}">{{tokenMode?'切换用户':'切换设备'}}</button></view>
+        <view class="sub" wx:if="{{tokenMode}}">需启用物联随控规则链。请核对 Web 地址，Token 会出现在请求路径中，仅在可信开发网络使用。</view>
+        <view class="sub" wx:else>兼容模式，需填写设备 UUID 和单设备用户 API Key。请勿填写设备 Token。</view>
+        <input placeholder="{{tokenMode?'设备 UUID（可自动获取）':'ThingsBoard 设备 UUID'}}" value="{{uuid}}" bindinput="enterUuid" disabled="{{bound || busy}}"/>
+        <view class="row line"><text>在本机记住凭据</text><switch color="#007a69" checked="{{keep}}" bindchange="keepKey" disabled="{{busy}}"/></view>
+        <form bindsubmit="authorize">
+          <input wx:if="{{tokenMode && !busy}}" name="deviceToken" password maxlength="512" placeholder="Device Access Token"/>
+          <input wx:elif="{{!tokenMode}}" password placeholder="单设备用户 API Key" value="{{secret}}" bindinput="enterKey" maxlength="1024" disabled="{{busy}}"/>
+          <button class="primary" form-type="submit" disabled="{{busy}}">核对身份并授权</button>
+        </form>
       </block>
     </block>
     <button wx:if="{{bound && onlyRemote && deviceId}}" class="soft" bindtap="pair" disabled="{{busy}}">关联备用蓝牙</button>

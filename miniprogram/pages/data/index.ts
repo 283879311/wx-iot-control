@@ -10,7 +10,17 @@ Page({
   data:{route:'',available:false,key:'',name:'',updated:'',message:'',rows:[] as {label:string,value:string}[],busy:false},
   off:undefined as undefined|(()=>void),
   epoch:0,
-  onShow(){this.off=c.watch(()=>{if(!this.data.busy&&!c.authorized(this.data.key))this.sync(false)});this.sync(true)},
+  onShow(){
+    this.off=c.watch(event=>{
+      if(event){
+        if(event.key!==this.data.key)return
+        this.sync(false)
+        if(event.phase==='remote')this.refresh()
+        else this.setData({busy:event.phase==='checking',message:event.message})
+      }else if(!this.data.busy&&!c.authorized(this.data.key))this.sync(false)
+    })
+    this.sync(true)
+  },
   leave(){this.off?.();this.epoch++},
   onHide(){this.leave()},
   onUnload(){this.leave()},
@@ -18,7 +28,8 @@ Page({
     this.epoch++
     const item=c.selected
     this.setData({route:item?c.label(item.key):'',available:!!item&&c.ready(item.key),key:item?.key||'',name:item?.name||'',message:'',rows:[],updated:'',busy:false})
-    if(load&&this.data.available) this.refresh()
+    if(item&&c.checking(item.key))this.setData({busy:true,message:'正在核对远程连接…'})
+    else if(load&&this.data.available)this.refresh()
   },
   connect,
   open(){if(this.data.key) detail(this.data.key)},
@@ -42,12 +53,7 @@ Page({
     }catch(err){
       if(epoch!==this.epoch)return
       this.setData({available:c.ready(this.data.key),route:c.label(this.data.key),message:explain(err),rows:[],updated:''})
-      if(err instanceof NeedNearby){
-        try{
-          await c.nearby(this.data.key)
-          if(epoch===this.epoch)this.setData({message:'已找到目标设备。请到连接页登录蓝牙后刷新。'})
-        }catch(failure){if(epoch===this.epoch)this.setData({message:'远程不可达。'+explain(failure)})}
-      }
+      if(err instanceof NeedNearby)this.setData({message:'远程暂不可达，请检查网络后刷新，或手动连接蓝牙。'})
     }
     finally{if(epoch===this.epoch)this.setData({busy:false})}
   }

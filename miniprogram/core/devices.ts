@@ -8,6 +8,8 @@ export interface Device {
   deviceId:string
   uid?:string
   remote?:Target
+  // 仅记录设备 Token 或蓝牙临时授权的保存偏好，凭据存放在独立授权槽。
+  keepAuto?:boolean
   broker?:BrokerSnapshot
   brokerStale?:boolean
   confirmedBroker?:{host:string,port:number}

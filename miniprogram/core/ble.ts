@@ -42,6 +42,10 @@ export class Ble {
         if(dev.deviceId) this.found?.({handle:dev.deviceId,hint:dev.deviceId.slice(-6),name:dev.localName||dev.name||'附近的物联设备',rssi:dev.RSSI})
       }
     })
+    // 手机关蓝牙时可能只上报适配器不可用。reset 清空 handle，后续断链事件不再重复处理。
+    wx.onBluetoothAdapterStateChange?.(event=>{
+      if(!event.available&&this.handle)this.reset()
+    })
     wx.onBLEConnectionStateChange(event=>{
       if(event.deviceId===this.handle && !event.connected) this.reset()
     })

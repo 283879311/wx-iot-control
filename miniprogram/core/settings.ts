@@ -1,3 +1,9 @@
+import {encode} from './codec'
+export const defaultUser='admin'
+export const defaultPassword='123456'
+const policySlot='iot.login.requireChange'
+export function requireChange(){return wx.getStorageSync(policySlot)===true}
+export function setRequireChange(on:boolean){wx.setStorageSync(policySlot,on)}
 export type Domain='network'|'mqtt'|'bluetooth'|'datapipe'|'uart'
 export type Patch=Record<string,string|number|boolean>
 const ports=['uart1','ble','mqtt']
@@ -55,10 +61,20 @@ export function uartForm(saved:Patch,form:Patch){
   return difference(saved,{uart_baudrate:baud,uart_data_bits:Number(form.uart_data_bits),
     uart_stop_bits:Number(form.uart_stop_bits),uart_parity_mode:form.uart_parity_mode})
 }
-export function mqttForm(saved:Patch,form:Patch,token:string){
-  const port=Number(form.mqtt_port),host=String(form.mqtt_host||'').trim()
+export function bluetoothForm(saved:Patch,form:Patch){
+  const name=String(form.bt_device_name||'').trim()
+  if(name===saved.bt_device_name)return {}
+  if(!name||encode(name).length>32)throw new Error('请填写 1 至 32 字节的蓝牙名称')
+  if(name.startsWith('IotHubBLE-')||name==='iothub-bt')throw new Error('该名称由固件保留，请换一个名称')
+  return difference(saved,{bt_device_name:name})
+}
+export function mqttForm(saved:Patch,form:Patch,token:string,clear=false){
+  const port=Number(form.mqtt_port),host=String(form.mqtt_host||'').trim()||String(saved.mqtt_host||'')
   if(!host||/[\s/]/.test(host)||!Number.isInteger(port)||port<1||port>65535)throw new Error('请检查 MQTT 主机与端口')
   const patch=difference(saved,{mqtt_backend:form.mqtt_backend,mqtt_host:host,mqtt_port:port,mqtt_use_tls:form.mqtt_use_tls})
+  if(encode(host).length>63||encode(token.trim()).length>127)throw new Error('主机最多 63 字节，Token 最多 127 字节')
+  if(clear&&token.trim())throw new Error('更换和清除 Token 只能选择一项')
+  if(clear&&saved.mqtt_token_set)patch.token_clear=true
   if(token.trim())patch.mqtt_token=token.trim()
   return patch
 }
@@ -80,7 +96,7 @@ export function allowedPatch(domain:Domain,patch:Patch){
     uart:['uart_baudrate','uart_data_bits','uart_stop_bits','uart_parity_mode'],
     datapipe:ports.map(p=>'data_route_'+p),
     network:['sta_use_static','sta_static_ip','sta_static_gateway','sta_static_netmask','sta_static_dns1','sta_static_dns2'],
-    mqtt:['mqtt_backend','mqtt_host','mqtt_port','mqtt_use_tls','mqtt_token'],bluetooth:[]
+    mqtt:['mqtt_backend','mqtt_host','mqtt_port','mqtt_use_tls','mqtt_token','token_clear'],bluetooth:['bt_device_name']
   }
   return Object.keys(patch).length>0&&Object.keys(patch).every(k=>keys[domain].includes(k))
 }

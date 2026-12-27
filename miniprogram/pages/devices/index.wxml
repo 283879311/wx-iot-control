@@ -18,6 +18,10 @@
       <view class="sub">上次上报 {{item.snapshot.at}} · 序号 {{item.snapshot.seq}}</view>
       <view class="sub" wx:if="{{item.snapshot.name!==item.name}}">平台名称 · {{item.snapshot.name}}</view>
     </view>
+    <view class="row line" wx:if="{{!item.demo}}">
+      <text class="sub">蓝牙 · 串口 · MQTT · Wi-Fi</text>
+      <button class="pill" data-key="{{item.key}}" catchtap="settings">设备设置</button>
+    </view>
     <view class="sub" wx:if="{{item.message}}">{{item.message}}</view>
   </view>
   <block wx:if="{{items.length}}">
