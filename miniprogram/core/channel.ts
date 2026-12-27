@@ -13,6 +13,11 @@ export class Channels {
   reset(key:string){this.recheck(key);this.uncertain.delete(key)}
   source(key:string){return this.last.get(key)}
   needsRead(key:string){return this.uncertain.has(key)}
+  confirmRemoteRead(key:string){
+    this.last.set(key,'remote')
+    this.retryAt.delete(key)
+    this.uncertain.delete(key)
+  }
   async run<T>(key:string,cmd:Command,
       remote:(()=>Promise<T>)|undefined,local:(()=>Promise<T>)|undefined){
     const config=cmd==='config.set'
@@ -25,9 +30,12 @@ export class Channels {
     const send=async(source:Channel,call:()=>Promise<T>)=>{
       try{
         const result=await call()
-        this.last.set(key,source)
-        if(cmd==='io.get') this.uncertain.delete(key)
-        if(source==='remote') this.retryAt.delete(key)
+        if(source==='remote'&&cmd==='io.get')this.confirmRemoteRead(key)
+        else{
+          this.last.set(key,source)
+          if(cmd==='io.get')this.uncertain.delete(key)
+          if(source==='remote')this.retryAt.delete(key)
+        }
         return result
       }catch(err){
         if(write && !config && !(err instanceof Rejected))this.uncertain.add(key)

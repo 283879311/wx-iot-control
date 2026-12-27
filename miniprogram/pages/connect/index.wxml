@@ -1,11 +1,45 @@
 <view class="page">
   <view class="eyebrow">{{dev?'设备接入 · 开发版':'BLE · 近场连接'}}</view>
-  <view class="heading">{{active?'已连接':candidate?'确认设备':'添加设备'}}</view>
+  <view class="heading">{{changeKey?'管理员密码':active?'已连接':candidate?'确认设备':'添加设备'}}</view>
   <view class="note" wx:if="{{pair}}">正在为「{{pairName}}」关联备用蓝牙，请选择同一台设备。</view>
-  <view class="card" wx:if="{{dev && !pair}}">
-    <view class="eyebrow">推荐 · 已联网设备</view>
+  <view class="note" wx:if="{{message}}">{{message}}</view>
+  <button wx:if="{{remoteKey && !linked}}" class="primary" bindtap="remoteControl" disabled="{{busy}}">进入远程控制</button>
+  <view class="card" wx:if="{{candidate}}">
+    <view class="title">{{candidate.name}}</view>
+    <view class="sub">{{candidate.deviceId}} · {{candidate.firmware}}</view>
+    <view class="sub" wx:if="{{candidate.build}}">构建 · {{candidate.build}}</view>
+    <block wx:if="{{visible}}">
+      <form wx:if="{{changeKey}}" bindsubmit="changePassword">
+        <view class="title line">修改设备管理员密码</view>
+        <view class="sub">{{forced?'本机要求先改密。重新登录后将尝试自动绑定。':'改密后自动绑定设备 Token。可跳过改密使用本地控制。'}}</view>
+        <input name="username" placeholder="设备管理员账号" value="{{seedUser}}" cursor-spacing="64" disabled="{{busy}}"/>
+        <input name="oldPass" password placeholder="当前密码" cursor-spacing="64" disabled="{{busy}}"/>
+        <input name="nextPass" password placeholder="新密码，至少 8 位" cursor-spacing="64" disabled="{{busy}}"/>
+        <input name="repeatPass" password placeholder="再次输入新密码" cursor-spacing="64" disabled="{{busy}}"/>
+        <view class="note error" wx:if="{{passwordError}}">{{passwordError}}</view>
+        <button class="primary" form-type="submit" disabled="{{busy}}" loading="{{busy}}">改密并重新登录</button>
+        <button wx:if="{{!forced}}" class="soft" disabled="{{busy}}" bindtap="open">暂不改密，进入控制</button>
+      </form>
+      <form wx:elif="{{!active}}" bindsubmit="login">
+        <view class="caption">{{seedPass?'新设备已预填出厂账号和密码，修改过请手动输入。':'请填写这台设备的管理员账号和密码。'}}密码不会保存到手机。</view>
+        <input name="username" placeholder="设备管理员账号" value="{{seedUser}}" cursor-spacing="64" disabled="{{busy}}"/>
+        <input name="password" password placeholder="设备密码" value="{{seedPass}}" cursor-spacing="64" disabled="{{busy}}"/>
+        <view wx:if="{{forcePolicy}}" class="sub">本机要求出厂密码登录后改密</view>
+        <view wx:if="{{dev}}" class="row line"><text>记住此设备的云端授权</text><switch checked="{{keepAuto}}" bindchange="keepAutoKey" disabled="{{busy}}" color="#007a69"/></view>
+        <view wx:if="{{dev}}" class="sub">登录后自动绑定设备 Token。开启记忆后，断开蓝牙或重开小程序仍可远程控制。关闭后仅本次有效。仅在可信网络和手机上使用。</view>
+        <button class="primary" form-type="submit" loading="{{busy}}" disabled="{{busy}}">登录设备</button>
+      </form>
+      <button wx:elif="{{pair}}" class="primary" bindtap="merge" disabled="{{busy}}">关联这台已登录设备</button>
+      <block wx:else>
+        <button class="primary" disabled="{{busy}}" bindtap="open">进入控制</button>
+        <button class="soft" disabled="{{busy}}" bindtap="settings">配置此设备 · 蓝牙、串口、MQTT、Wi-Fi</button>
+      </block>
+    </block>
+  </view>
+  <view class="card" wx:if="{{dev && !pair && !linked}}">
+    <view class="eyebrow">远程控制 · 已联网设备</view>
     <view class="title">从 ThingsBoard 添加</view>
-    <view class="sub">输入设备 UUID 和单设备 API Key，优先从云端读取信息。</view>
+    <view class="sub">用设备的固定 Access Token 通过 MQTT 控制，无需登录蓝牙。</view>
     <button class="primary" disabled="{{busy || scanning}}" bindtap="toggleRemote">{{remote?'收起':'添加云端设备'}}</button>
     <block wx:if="{{remote}}">
       <picker wx:if="{{hosts.length}}" mode="selector" range="{{hosts}}" range-key="name" bindchange="choose" disabled="{{busy}}">
@@ -13,26 +47,19 @@
       </picker>
       <input placeholder="Web API 的 IPv4:端口" value="{{endpoint}}" bindinput="hostInput" disabled="{{busy}}"/>
       <view class="sub green" bindtap="manageServers">管理服务器  ›</view>
-      <input placeholder="平台设备 UUID" value="{{uuid}}" bindinput="uuidInput" disabled="{{busy}}"/>
+      <view class="row line"><text>{{tokenMode?'设备身份 · Access Token':'用户身份 · API Key'}}</text>
+      <button class="small" bindtap="changeMode" disabled="{{busy}}">{{tokenMode?'切换用户':'切换设备'}}</button></view>
+      <view class="sub" wx:if="{{tokenMode}}">需启用物联随控规则链。请核对 Web 地址，Token 会出现在请求路径中，仅在可信开发网络使用。</view>
+      <view class="sub" wx:else>兼容模式，需填写设备 UUID 和单设备用户 API Key。请勿填写设备 Token。</view>
+      <input placeholder="{{tokenMode?'平台设备 UUID（可自动获取）':'平台设备 UUID'}}" value="{{uuid}}" bindinput="uuidInput" disabled="{{busy}}"/>
       <input placeholder="核对设备标识（可选）" value="{{expected}}" bindinput="expectedInput" disabled="{{busy}}"/>
-      <input password maxlength="1024" placeholder="临时单设备 API Key" value="{{secret}}" bindinput="secretInput" disabled="{{busy}}"/>
-      <view class="row line"><text>在本机记住此设备授权</text><switch color="#007a69" checked="{{keep}}" bindchange="keepKey" disabled="{{busy}}"/></view>
-      <view class="sub">勾选后，测试 Key 将保存在本机。HTTP 使用明文传输。</view>
-      <button class="primary" loading="{{busy}}" disabled="{{busy || scanning}}" bindtap="testRemote">读取并添加</button>
+      <view class="row line"><text>在本机记住凭据</text><switch color="#007a69" checked="{{keep}}" bindchange="keepKey" disabled="{{busy}}"/></view>
+      <form bindsubmit="testRemote" wx:if="{{visible}}">
+        <input wx:if="{{tokenMode && !busy}}" name="deviceToken" password maxlength="512" placeholder="Device Access Token"/>
+        <input wx:elif="{{!tokenMode}}" password maxlength="1024" placeholder="单设备用户 API Key" value="{{secret}}" bindinput="secretInput" disabled="{{busy}}"/>
+        <button class="primary" loading="{{busy}}" disabled="{{busy || scanning}}" form-type="submit">读取并添加</button>
+      </form>
     </block>
-  </view>
-  <view class="note" wx:if="{{message}}">{{message}}</view>
-  <view class="card" wx:if="{{candidate}}">
-    <view class="title">{{candidate.name}}</view>
-    <view class="sub">{{candidate.deviceId}} · {{candidate.firmware}}</view>
-    <view wx:if="{{!active}}">
-      <view class="caption">请核对设备标识后输入设备管理员凭据，密码不会保存在手机上。登录后将读取 MQTT 主机和端口，保存到本机设备记录。</view>
-      <input placeholder="设备管理员账号" bindinput="username" value="{{username}}" disabled="{{busy}}"/>
-      <input password placeholder="设备密码" bindinput="password" value="{{password}}" disabled="{{busy}}"/>
-      <button class="primary" bindtap="login" loading="{{busy}}" disabled="{{busy}}">登录并保存到本机</button>
-    </view>
-    <button wx:elif="{{pair}}" class="primary" bindtap="merge">关联这台已登录设备</button>
-    <button wx:else class="primary" bindtap="open">进入控制</button>
   </view>
   <view wx:if="{{!linked}}">
     <view class="card">

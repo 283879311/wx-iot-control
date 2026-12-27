@@ -19,26 +19,14 @@ export function sameTarget(a:Target,b:Target){
   return a.origin===b.origin&&a.uuid===b.uuid
 }
 
-export function parseGrant(text:string,expected?:Target){
-  let value:any
-  try{value=JSON.parse(text)}catch(_){throw new Error('请扫描物联随控设备授权码')}
-  if(value?.type!=='wx-iot-control/v1'||typeof value.origin!=='string'||typeof value.uuid!=='string'||
-     typeof value.key!=='string'||!value.key||value.key.length>1024||/[^!-~]/.test(value.key))
-    throw new Error('授权码格式不正确')
-  const target=targetFor(value.origin,value.uuid)
-  if(value.origin!==target.origin)throw new Error('授权码 Web 地址格式不正确')
-  if(expected&&!sameTarget(expected,target))throw new Error('授权码的服务器或 UUID 与设备不匹配')
-  return {...target,secret:value.key as string}
-}
-
-export function scanGrant(expected?:Target){
-  return new Promise<ReturnType<typeof parseGrant>|undefined>((resolve,reject)=>{
-    wx.scanCode({
-      onlyFromCamera:true,scanType:['qrCode'],
-      success:r=>{
-        try{resolve(parseGrant(r.result,expected))}catch(error){reject(error)}
-      },
-      fail:r=>/cancel/i.test(r.errMsg)?resolve(undefined):reject(new Error('扫码失败，请检查相机权限'))
-    })
-  })
+// 只接受独立 BLE 命令交付的设备凭据，不能把会话 token 或用户 Key 当作设备 Token。
+export function bindingToken(value:any,expected:Binding){
+  if(value?.state!=='ready'||typeof value.device_uuid!=='string'||typeof value.api_host!=='string'||
+     !Number.isInteger(value.api_port)||value.binding_version!==expected.version||
+     typeof value.device_token!=='string'||!value.device_token||value.device_token!==value.device_token.trim()||
+     'api_key' in value||'expires_at' in value)
+    throw new Error('设备 Token 或绑定版本无效，请重新读取')
+  const target=targetFor(value.api_host+':'+value.api_port,value.device_uuid)
+  if(!sameTarget(expected,target))throw new Error('授权目标与设备不匹配')
+  return value.device_token as string
 }

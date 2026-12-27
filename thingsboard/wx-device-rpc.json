@@ -1,0 +1,248 @@
+{
+  "ruleChain": {
+    "name": "物联随控 M1-10 · 设备 HTTP 到 MQTT",
+    "type": "CORE",
+    "root": false,
+    "debugMode": false,
+    "firstRuleNodeId": null,
+    "configuration": null,
+    "additionalInfo": {
+      "description": "只接收 wx.iot.v1，保留 HTTP 会话元数据，目标固定为发起设备。"
+    }
+  },
+  "metadata": {
+    "firstNodeIndex": 0,
+    "nodes": [
+      {
+        "type": "org.thingsboard.rule.engine.filter.TbJsFilterNode",
+        "name": "仅物联随控设备请求",
+        "configurationVersion": 0,
+        "debugMode": false,
+        "singletonMode": false,
+        "queueName": null,
+        "configuration": {
+          "scriptLang": "JS",
+          "jsScript": "return msgType === 'TO_SERVER_RPC_REQUEST' && msg.method === 'wx.iot.v1' && !!metadata.serviceId && !!metadata.sessionId && metadata.requestId != null;",
+          "tbelScript": ""
+        },
+        "additionalInfo": {
+          "layoutX": 180,
+          "layoutY": 160,
+          "description": ""
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.metadata.TbGetOriginatorFieldsNode",
+        "name": "读取发起设备 UUID",
+        "configurationVersion": 1,
+        "debugMode": false,
+        "singletonMode": false,
+        "queueName": null,
+        "configuration": {
+          "dataMapping": {
+            "id": "wxDeviceUuid"
+          },
+          "fetchTo": "METADATA",
+          "ignoreNullStrings": true
+        },
+        "additionalInfo": {
+          "layoutX": 450,
+          "layoutY": 160,
+          "description": ""
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.filter.TbJsFilterNode",
+        "name": "校验同设备及命令",
+        "configurationVersion": 0,
+        "debugMode": false,
+        "singletonMode": false,
+        "queueName": null,
+        "configuration": {
+          "scriptLang": "JS",
+          "jsScript": "var p = msg.params;\nvar uid = metadata.wxDeviceUuid;\nif (!uid || !p || p.version !== '1.0' || typeof p.id !== 'string' || !p.id || p.id.length > 64) return false;\nif (p.deviceUuid !== uid && !(p.cmd === 'device.info' && p.deviceUuid === '')) return false;\nvar args = p.args;\nif (!args || typeof args !== 'object' || Array.isArray(args)) return false;\nvar keys = Object.keys(args);\nif (['device.info','device.status','io.get','uart.runtime','network.status'].indexOf(p.cmd) >= 0) return keys.length === 0;\nif (p.cmd === 'io.set') return keys.length === 1 && (keys[0] === 'led_on' || keys[0] === 'relay_on') && typeof args[keys[0]] === 'boolean';\nif (p.cmd === 'config.get') return keys.length === 1 && Array.isArray(args.domains) && args.domains.length === 1 && ['uart','datapipe','bluetooth','mqtt','network'].indexOf(args.domains[0]) >= 0;\nif (p.cmd !== 'config.set' || keys.length !== 1 || !args.patch || typeof args.patch !== 'object') return false;\nvar fields = Object.keys(args.patch);\nvar uart = ['uart_baudrate','uart_data_bits','uart_stop_bits','uart_parity_mode'];\nvar pipe = ['data_route_ble','data_route_uart','data_route_mqtt'];\nvar allowed = uart.indexOf(fields[0]) >= 0 ? uart : pipe;\nfor (var i = 0; i < fields.length; i++) {\n  if (allowed.indexOf(fields[i]) < 0) return false;\n}\nreturn fields.length > 0;",
+          "tbelScript": ""
+        },
+        "additionalInfo": {
+          "layoutX": 720,
+          "layoutY": 160,
+          "description": ""
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.transform.TbTransformMsgNode",
+        "name": "组装固件 v1 命令",
+        "configurationVersion": 0,
+        "debugMode": false,
+        "singletonMode": false,
+        "queueName": null,
+        "configuration": {
+          "scriptLang": "JS",
+          "jsScript": "var p = msg.params;\nmetadata.oneway = 'false';\nmetadata.persistent = 'false';\nmetadata.retries = '0';\nreturn {msg: {method:p.cmd, params:{id:p.id, version:p.version, cmd:p.cmd, args:p.args}}, metadata:metadata, msgType:msgType};",
+          "tbelScript": ""
+        },
+        "additionalInfo": {
+          "layoutX": 990,
+          "layoutY": 160,
+          "description": ""
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.rpc.TbSendRPCRequestNode",
+        "name": "下发至原设备",
+        "configurationVersion": 0,
+        "debugMode": false,
+        "singletonMode": false,
+        "queueName": null,
+        "configuration": {
+          "timeoutInSeconds": 5
+        },
+        "additionalInfo": {
+          "layoutX": 1260,
+          "layoutY": 160,
+          "description": ""
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.transform.TbTransformMsgNode",
+        "name": "封装设备回包",
+        "configurationVersion": 0,
+        "debugMode": false,
+        "singletonMode": false,
+        "queueName": null,
+        "configuration": {
+          "scriptLang": "JS",
+          "jsScript": "return {msg:{deviceUuid:metadata.wxDeviceUuid,reply:msg},metadata:metadata,msgType:msgType};",
+          "tbelScript": ""
+        },
+        "additionalInfo": {
+          "layoutX": 1530,
+          "layoutY": 160,
+          "description": ""
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.transform.TbTransformMsgNode",
+        "name": "设备响应未确认",
+        "configurationVersion": 0,
+        "debugMode": false,
+        "singletonMode": false,
+        "queueName": null,
+        "configuration": {
+          "scriptLang": "JS",
+          "jsScript": "return {msg:{bridgeError:'device_timeout'},metadata:metadata,msgType:msgType};",
+          "tbelScript": ""
+        },
+        "additionalInfo": {
+          "layoutX": 1530,
+          "layoutY": 340,
+          "description": ""
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.transform.TbTransformMsgNode",
+        "name": "拒绝无效请求",
+        "configurationVersion": 0,
+        "debugMode": false,
+        "singletonMode": false,
+        "queueName": null,
+        "configuration": {
+          "scriptLang": "JS",
+          "jsScript": "return {msg:{bridgeError:'rejected'},metadata:metadata,msgType:msgType};",
+          "tbelScript": ""
+        },
+        "additionalInfo": {
+          "layoutX": 990,
+          "layoutY": 510,
+          "description": ""
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.rpc.TbSendRPCReplyNode",
+        "name": "回复原 HTTP 会话",
+        "configurationVersion": 0,
+        "debugMode": false,
+        "singletonMode": false,
+        "queueName": null,
+        "configuration": {
+          "serviceIdMetaDataAttribute": "serviceId",
+          "sessionIdMetaDataAttribute": "sessionId",
+          "requestIdMetaDataAttribute": "requestId"
+        },
+        "additionalInfo": {
+          "layoutX": 1810,
+          "layoutY": 340,
+          "description": ""
+        }
+      }
+    ],
+    "connections": [
+      {
+        "fromIndex": 0,
+        "toIndex": 1,
+        "type": "True"
+      },
+      {
+        "fromIndex": 1,
+        "toIndex": 2,
+        "type": "Success"
+      },
+      {
+        "fromIndex": 1,
+        "toIndex": 7,
+        "type": "Failure"
+      },
+      {
+        "fromIndex": 2,
+        "toIndex": 3,
+        "type": "True"
+      },
+      {
+        "fromIndex": 2,
+        "toIndex": 7,
+        "type": "False"
+      },
+      {
+        "fromIndex": 2,
+        "toIndex": 7,
+        "type": "Failure"
+      },
+      {
+        "fromIndex": 3,
+        "toIndex": 4,
+        "type": "Success"
+      },
+      {
+        "fromIndex": 3,
+        "toIndex": 7,
+        "type": "Failure"
+      },
+      {
+        "fromIndex": 4,
+        "toIndex": 5,
+        "type": "Success"
+      },
+      {
+        "fromIndex": 4,
+        "toIndex": 6,
+        "type": "Failure"
+      },
+      {
+        "fromIndex": 5,
+        "toIndex": 8,
+        "type": "Success"
+      },
+      {
+        "fromIndex": 6,
+        "toIndex": 8,
+        "type": "Success"
+      },
+      {
+        "fromIndex": 7,
+        "toIndex": 8,
+        "type": "Success"
+      }
+    ],
+    "ruleChainConnections": []
+  }
+}

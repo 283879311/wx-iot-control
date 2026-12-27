@@ -1,28 +1,30 @@
 import {controller as c} from '../../core/controller'
+import {isDevelopment} from '../../core/testEndpoint'
+import {bindingStatus} from '../../core/cloudHint'
 import {find} from '../../core/devices'
 import {servers} from '../../core/servers'
 import {confirm,explain,home} from '../../core/ui'
 import {NeedNearby} from '../../core/channel'
-import {routeRows,routePatch,uartForm,uartIssue,mqttForm,ipForm,parity} from '../../core/settings'
+import {routeRows,routePatch,uartForm,uartIssue,bluetoothForm,mqttForm,ipForm,parity} from '../../core/settings'
 import type {Domain,Patch} from '../../core/settings'
 
 const wait=(ms:number)=>new Promise<void>(done=>setTimeout(done,ms))
 const menus:{domain:Domain,title:string,desc:string}[]=[
   {domain:'network',title:'Wi-Fi 与网络',desc:'扫描配网、IP 地址、联网状态'},
-  {domain:'mqtt',title:'设备 MQTT',desc:'ThingsBoard 接入与连接状态'},
-  {domain:'uart',title:'串口参数',desc:'UART1 参数、驱动与收发序号'},
+  {domain:'mqtt',title:'MQTT 与自动授权',desc:'平台地址、设备 Token、云端绑定'},
+  {domain:'uart',title:'UART1 串口',desc:'UART1 参数、驱动与收发序号'},
   {domain:'datapipe',title:'数据路由',desc:'六个方向、回环与 MQTT 独占'},
-  {domain:'bluetooth',title:'蓝牙状态',desc:'工作模式、广播与连接'}
+  {domain:'bluetooth',title:'蓝牙 BLE',desc:'设备名称、连接状态、管理员密码'}
 ]
 const choices:Record<string,(string|number)[]>={
   uart_data_bits:[5,6,7,8],uart_stop_bits:[1,2],uart_parity_mode:parity,
   mqtt_backend:['tb_selfhost','tb_cloud','custom']
 }
 type Input={detail:{value:string|boolean};currentTarget:{dataset:Record<string,string>}}
-const near=(d:Domain)=>d==='network'||d==='mqtt'
+const near=(d:Domain)=>d==='network'||d==='mqtt'||d==='bluetooth'
 Page({
   data:{
-    menus,key:'',name:'',deviceId:'',section:'' as Domain|'',title:'',busy:false,
+    menus,key:'',dev:false,authorized:false,keep:false,grantMessage:'',build:'',binding:'',bindingTarget:'',hasHandle:false,clearToken:false,tokenIndex:0,name:'',deviceId:'',section:'' as Domain|'',title:'',busy:false,
     loaded:false,local:false,message:'',route:'',network:null as any,hosts:[] as ReturnType<typeof servers>,
     base:{} as any,form:{} as Patch,choices,rows:[] as ReturnType<typeof routeRows>,
     runtime:null as any,issue:'',token:'',ssid:'',password:'',aps:[] as string[],advanced:false,
@@ -35,12 +37,50 @@ Page({
   onShow(){
     const d=find(this.data.key)
     if(!d){home();return}
-    this.setData({name:d.name,deviceId:d.deviceId,hosts:servers().filter(s=>s.mqttPort>0)})
+    this.setData({dev:isDevelopment(),keep:c.keepAuto(d.key),name:d.name,deviceId:d.deviceId,build:d.build||'未知',hasHandle:!!d.handle,hosts:servers().filter(s=>s.mqttPort>0)})
     this.sync()
-    this.off=c.watch(()=>this.sync())
+    this.off=c.watch(event=>{
+      this.sync()
+      if(event?.key===this.data.key)this.setData({grantMessage:event.message})
+    })
     if(this.data.section)this.load(this.data.section)
   },
-  sync(){this.setData({local:c.current?.key===this.data.key,route:c.label(this.data.key)})},
+  sync(){
+    const key=this.data.key,d=find(key)
+    if(!d)return
+    const target=!d.brokerStale&&d.broker?.cloud
+    this.setData({authorized:c.authorized(key),build:d.build||'未知',local:c.current?.key===key,route:c.label(key),
+      binding:bindingStatus(d),bindingTarget:target?target.origin+' · '+target.uuid:''})
+  },
+  passwordSettings(){
+    const key=this.data.key
+    if(!this.data.busy&&c.current?.key===key)
+      wx.navigateTo({url:'/pages/connect/index?back='+encodeURIComponent(key)+'&change=1&keep='+(this.data.keep?'1':'0')})
+  },
+  rememberGrant(e:Input){this.setData({keep:e.detail.value===true})},
+  async fetchGrant(){
+    const {key,keep,busy}=this.data
+    if(busy||!this.data.dev||c.current?.key!==key)return
+    const epoch=this.epoch
+    this.setData({busy:true,grantMessage:'正在读取已生效的设备配置…'})
+    let change=false
+    try{
+      await c.readBroker(key)
+      if(epoch!==this.epoch)return
+      const result=await c.autoBind(key,keep)
+      if(epoch!==this.epoch)return
+      this.setData({grantMessage:result.message})
+      change=result.state==='change_password'
+    }catch(err){if(epoch===this.epoch)this.setData({grantMessage:explain(err)})}
+    finally{if(epoch===this.epoch){this.sync();this.setData({busy:false})}}
+    if(change&&epoch===this.epoch)this.passwordSettings()
+  },
+  bindingSettings(){
+    if(!this.data.busy)wx.navigateTo({url:'/pages/control/index?key='+encodeURIComponent(this.data.key)})
+  },
+  clearCredential(e:Input){
+    this.setData({clearToken:!!e.detail.value,token:''})
+  },
   leave(){
     this.epoch++
     this.off?.()
@@ -50,7 +90,11 @@ Page({
   onUnload(){this.leave()},
   async login(){
     const key=this.data.key,d=find(key)
-    if(!d?.handle){this.setData({message:'请先返回设备详情关联备用蓝牙'});return}
+    if(!d)return
+    if(!d.handle){
+      wx.navigateTo({url:'/pages/connect/index?pair='+encodeURIComponent(key)})
+      return
+    }
     const e=this.epoch
     this.setData({busy:true,message:'正在寻找这台设备…'})
     try{
@@ -64,8 +108,8 @@ Page({
   reload(){if(this.data.section)this.load(this.data.section)},
   async load(domain:Domain){
     if(this.data.busy)return
-    this.setData({section:domain,title:menus.find(x=>x.domain===domain)!.title,busy:true,loaded:false,
-      message:'正在读取…',token:'',password:''})
+    this.setData({grantMessage:'',section:domain,title:menus.find(x=>x.domain===domain)!.title,busy:true,loaded:false,
+      message:'正在读取…',clearToken:false,token:'',password:'',aps:[],ssid:''})
     const epoch=++this.epoch
     try{
       await this.fetch(domain,epoch)
@@ -76,14 +120,15 @@ Page({
   },
   async fetch(domain:Domain,epoch:number,forceLocal=false){
     const key=this.data.key
-    const local=forceLocal||(near(domain)&&this.data.local&&!c.ready(key))
+    const local=forceLocal||(this.data.local&&(near(domain)||!c.ready(key)))
     const base=await c.config(key,domain,local)
     if(epoch!==this.epoch)return
     const network=domain==='network'?await (local?c.local(key,'network.status'):c.network(key)):null
-    const rt=domain==='uart'?await c.runtime(key):null
+    const rt=domain==='uart'?await c.runtime(key,local):null
     if(epoch!==this.epoch)return
     const issue=rt?uartIssue(base,rt):''
     const rows=domain==='datapipe'?routeRows(base):[]
+    this.sync()
     this.setData({base,network,form:{...base},runtime:rt,issue,rows,loaded:true,route:local?'蓝牙现场读取':c.label(key)})
     if(this.expected?.domain===domain){
       const expected=this.expected.patch
@@ -97,7 +142,7 @@ Page({
   },
   edit(e:Input){
     const field=e.currentTarget.dataset.field
-    if(field==='ssid'||field==='password'||field==='token')this.setData({[field]:e.detail.value})
+    if(field==='ssid')this.setData({ssid:String(e.detail.value)})
     else this.setData({['form.'+field]:e.detail.value})
   },
   pick(e:Input){
@@ -106,27 +151,30 @@ Page({
   },
   useServer(e:Input){
     const host=this.data.hosts[Number(e.detail.value)]
-    this.setData({'form.mqtt_backend':'tb_selfhost','form.mqtt_host':host.mqttHost,'form.mqtt_port':host.mqttPort,token:''})
+    this.setData({'form.mqtt_backend':'tb_selfhost','form.mqtt_host':host.mqttHost,'form.mqtt_port':host.mqttPort,clearToken:false,tokenIndex:this.data.tokenIndex+1})
   },
   toggle(e:Input){this.setData({['rows['+e.currentTarget.dataset.index+'].saved']:e.detail.value})},
   advanced(){this.setData({advanced:!this.data.advanced})},
-  async save(){
-    const {key,section:d,busy,base,form,token,rows}=this.data
-    if(!d||busy||!this.data.loaded||d==='bluetooth')return
+  async save(event?:{detail?:{value?:{token?:string}}}){
+    const {key,section:d,busy,base,form,rows,clearToken}=this.data
+    const token=clearToken?'':event?.detail?.value?.token||''
+    if(!d||busy||!this.data.loaded)return
     const epoch=this.epoch
-    this.setData({busy:true,message:''})
+    this.setData({busy:true,message:'',grantMessage:''})
     let submitted=false
     try{
       if(near(d)&&c.current?.key!==key)throw new Error('请先登录此设备的蓝牙')
       const prompt=d==='datapipe'?'修改的来源会清除旧积压，回环时延至退出后生效。':
-        d==='mqtt'?'设备的云端连接可能中断，平台授权不会自动迁移。':'参数改变可能触发整机重启。重启后需重新读取确认。'
+        d==='mqtt'?(clearToken?'将清除设备 MQTT Token，可能导致设备离线。':'设备的云端连接可能中断，平台授权不会自动迁移。'):'参数改变可能触发整机重启。重启后需重新读取确认。'
       if(!await confirm('保存到「'+this.data.name+'」',prompt)||epoch!==this.epoch)return
       let patch:Patch,verify:((dp:any)=>void)|undefined
       if(d==='datapipe'){
-        const current=await c.config(key,d)
+        const current=await c.config(key,d,this.data.local&&!c.ready(key))
         const plan=routePatch(base.saved,rows.map(x=>x.saved),current.saved)
         patch=plan.patch;verify=plan.check
-      }else patch=d==='uart'?uartForm(base,form):d==='mqtt'?mqttForm(base,form,token):ipForm(base,form)
+      }else if(d==='bluetooth')patch=bluetoothForm(base,form)
+      else if(d==='mqtt')patch=mqttForm(base,form,token,clearToken)
+      else patch=d==='uart'?uartForm(base,form):ipForm(base,form)
       if(epoch!==this.epoch)return
       if(!Object.keys(patch).length){
         await this.fetch(d,epoch)
@@ -139,8 +187,8 @@ Page({
       submitted=false
       if(epoch!==this.epoch)return
       if(result.restart_required||result.effect==='reboot'){
-        const {mqtt_token,...safe}=patch
-        this.expected={domain:d,patch:mqtt_token?{...safe,mqtt_token_set:true}:safe}
+        const {mqtt_token,token_clear,...safe}=patch
+        this.expected={domain:d,patch:mqtt_token||token_clear?{...safe,mqtt_token_set:!!mqtt_token}:safe}
         this.setData({message:'已保存，等待设备重启。蓝牙断开后请重新登录并刷新。',loaded:false})
         if(!c.authorized(key))return
         for(let i=0;i<5;i++){
@@ -160,10 +208,10 @@ Page({
       if(epoch!==this.epoch)return
       if(verify)verify(check)
       else for(const k of Object.keys(patch)){
-        if(k==='mqtt_token'?!check.mqtt_token_set:patch[k]!==check[k])throw new Error('保存值回读不一致，请刷新')
+        if(k==='mqtt_token'?check.mqtt_token_set!==true:k==='token_clear'?check.mqtt_token_set!==false:patch[k]!==check[k])throw new Error('保存值回读不一致，请刷新')
       }
       if(d==='uart'&&this.data.issue)throw new Error(this.data.issue)
-      this.setData({message:d==='datapipe'&&check.loopback?'已保存，退出回环后生效':
+      this.setData({clearToken:false,message:d==='datapipe'&&check.loopback?'已保存，退出回环后生效':
         d==='mqtt'?'已核对保存值，连接状态请稍后刷新':'保存值已核对'})
     }catch(err){
       if(epoch===this.epoch)this.setData({message:(submitted?'未核实保存结果，请刷新，未自动重发。':'')+explain(err),loaded:false})
@@ -182,8 +230,9 @@ Page({
   },
   chooseWifi(e:Input){this.setData({ssid:this.data.aps[Number(e.detail.value)],password:''})},
   cancel(){this.setData({stopping:true})},
-  async wifi(){
-    const {key,ssid,password}=this.data,epoch=this.epoch
+  async wifi(event?:{detail?:{value?:{password?:string}}}){
+    const {key,ssid}=this.data,epoch=this.epoch
+    const password=event?.detail?.value?.password??this.data.password
     if(!ssid||this.data.busy)return
     this.setData({busy:true,message:'',stopping:false})
     try{

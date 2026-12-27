@@ -44,9 +44,12 @@ export function modifyServer(origin:string,action:'default'|'remove'){
 const slot=(key:string)=>'iot.apiKey.v1.'+key
 export function credential(key:string,target:Target){
   const saved=wx.getStorageSync(slot(key))
-  return saved?.origin===target.origin&&saved?.uuid===target.uuid&&typeof saved.auth==='string'?saved.auth:''
+  if(saved?.origin!==target.origin||saved?.uuid!==target.uuid||typeof saved.auth!=='string')return
+  if(!saved.auth.startsWith(target.identity==='device'?'DeviceToken ':'ApiKey ')){wx.removeStorageSync(slot(key));return}
+  if(saved.until&&saved.until<=Date.now()){wx.removeStorageSync(slot(key));return}
+  return {auth:saved.auth as string,until:saved.until as number|undefined}
 }
-export function persist(key:string,target:Target,auth:string){
-  if(auth)wx.setStorageSync(slot(key),{origin:target.origin,uuid:target.uuid,auth})
+export function persist(key:string,target:Target,auth:string,until?:number){
+  if(auth)wx.setStorageSync(slot(key),{origin:target.origin,uuid:target.uuid,auth,...(until?{until}:{})})
   else wx.removeStorageSync(slot(key))
 }

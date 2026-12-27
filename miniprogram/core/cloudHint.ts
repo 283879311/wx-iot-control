@@ -14,6 +14,9 @@ export interface BrokerSnapshot {
   connected:boolean
   at:number
   cloud?:Binding
+  deviceBinding?:boolean
+  bindingSupport?:boolean
+  syncState?:string
 }
 export function snapshot(raw:any,cloud?:unknown):BrokerSnapshot|undefined{
   if(!raw||!['tb_selfhost','tb_cloud','custom'].includes(raw.mqtt_backend)||
@@ -22,9 +25,28 @@ export function snapshot(raw:any,cloud?:unknown):BrokerSnapshot|undefined{
      typeof raw.mqtt_use_tls!=='boolean'||typeof raw.connected!=='boolean')return
   const host=raw.mqtt_host.trim().toLowerCase()
   if(!/^[a-z0-9_.-]+$/.test(host))return
+  const status=cloud as any
+  const states=['waiting','cached','invalid','synced','missing','invalid_grant','disabled']
   return {backend:raw.mqtt_backend,host,port:raw.mqtt_port,tls:raw.mqtt_use_tls,
     connected:raw.connected,at:Date.now(),
+    bindingSupport:typeof status?.device_token_binding==='boolean'||typeof status?.test_binding==='boolean',
+    deviceBinding:status?.device_token_binding===true,
+    syncState:states.includes(status?.sync_state)?status.sync_state:undefined,
     cloud:raw.mqtt_backend==='custom'?undefined:cloudBinding(cloud)}
+}
+// Missing fields on older firmware are not an explicit "off" value.
+export function bindingStatus(d:Device){
+  const b=d.broker
+  if(!b||d.brokerStale)return '尚无当前蓝牙快照，请登录后重新读取'
+  if(b.backend==='custom')return '自定义 MQTT 不提供 ThingsBoard 自动授权'
+  if(!b.bindingSupport)return '未读到自动授权能力字段，请重读或核对固件版本'
+  if(!b.deviceBinding)return '固件未提供固定 Token 自动绑定，请升级固件或手动填写设备 Token'
+  if(!b.connected)return '支持自动授权，设备尚未连接 ThingsBoard'
+  if(b.syncState==='invalid')return '平台共享属性格式不完整，请核对平台配置'
+  if(b.syncState==='missing')return '未收到平台绑定信息，请先发布该设备的共享属性'
+  if(b.syncState!=='synced'&&b.syncState!=='invalid_grant')return '正在等待设备同步共享属性，请稍后重读'
+  if(!b.cloud)return '平台地址或 UUID 不可用，请核对开发版 HTTP 地址'
+  return '支持固定 Token 自动绑定，平台地址与 UUID 已同步'
 }
 export function bindingHint(d:Device,servers:Server[]){
   const b=d.broker
@@ -35,8 +57,9 @@ export function bindingHint(d:Device,servers:Server[]){
   if(d.remote)return {endpoint,info,tip:'已绑定，蓝牙读取不会更换云端地址。'}
   if(!b||d.brokerStale)return {endpoint:'',info,tip:d.brokerStale?'最近读取未成功，请重读或手动选择服务器。':'可通过蓝牙读取设备的 MQTT 设置。'}
   if(b.backend==='custom')return {endpoint:'',info,tip:'当前是自定义 MQTT，未推断 ThingsBoard 服务器。'}
+  if(b.cloud&&!b.deviceBinding)return {endpoint:b.cloud.origin.slice(7),info,tip:'已读到 UUID，可手动填写授权。'}
   if(b.cloud)return {endpoint:b.cloud.origin.slice(7),info,
-    tip:'已从蓝牙读取平台地址和 UUID'+(b.cloud.name?' · '+b.cloud.name:'')+'。请核对后授权。'}
+    tip:'已从蓝牙读取平台地址和 UUID'+(b.cloud.name?' · '+b.cloud.name:'')+'。可通过蓝牙重试或手动授权。'}
   const matches=servers.filter(s=>s.mqttHost.toLowerCase()===b.host&&s.mqttPort===b.port)
   // 原绑定按地址固定。历史映射只用于推荐，模板发生变化时以手动模板为准。
   for(const row of devices()){

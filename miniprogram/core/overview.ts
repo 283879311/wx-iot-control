@@ -1,13 +1,13 @@
-import {AccessDenied,Rejected,Unreachable} from './thingsboard'
-import type {Target} from './thingsboard'
+import {deviceBase,userHeader,AccessDenied,Rejected,Unreachable} from './thingsboard'
 import {httpOrigin} from './testEndpoint'
+import type {Target} from './thingsboard'
 
-function get(origin:string,path:string,auth:string){
+function get(origin:string,path:string,auth:string,device=false){
   return new Promise<any>((resolve,reject)=>wx.request({
-    url:httpOrigin(origin)+path,method:'GET',timeout:5000,
-    header:auth?{'X-Authorization':auth}:{},
+    url:(device?deviceBase(origin,auth):httpOrigin(origin))+path,method:'GET',timeout:5000,
+    header:auth&&!device?userHeader(auth):{},
     success:res=>{
-      if(res.statusCode===401||res.statusCode===403)return reject(new AccessDenied('远程授权无效或权限不足，请核对授权'))
+      if(res.statusCode===401||res.statusCode===403)return reject(new AccessDenied(device?'设备 Token 已失效':'远程授权无效或权限不足，请核对授权'))
       if(res.statusCode!==200)return reject(new Rejected('平台读取失败 HTTP '+res.statusCode))
       resolve(res.data)
     },
@@ -43,7 +43,13 @@ function time(ts:number){
   const d=new Date(ts), pad=(n:number)=>String(n).padStart(2,'0')
   return (d.getMonth()+1)+'月'+d.getDate()+'日 '+pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds())
 }
-export async function overview(target:Target,auth:string){
+export async function overview(target:Target,auth:string,localName=''){
+  if(target.identity==='device'){
+    const payload=await get(target.origin,'/attributes?clientKeys=relay_state,led_state,io_seq',auth,true)
+    const attrs=payload?.client
+    return {name:localName,online:'设备属性快照',relay:state(attrs?.relay_state),led:state(attrs?.led_state),
+      seq:attrs?.io_seq==null?'—':String(attrs.io_seq),at:'时间未知',ts:0}
+  }
   const name=await metadata(target,auth)
   const base='/api/plugins/telemetry/DEVICE/'+target.uuid+'/values/'
   // 角色可能只允许部分读操作。附加信息不可读时保留元数据和可用状态。

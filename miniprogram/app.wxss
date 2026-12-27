@@ -23,3 +23,4 @@ button.remove { background:transparent; color:#ac3836; font-weight:400; }
 button.small,button.pill { margin:0; width:auto; min-width:130rpx; line-height:72rpx; font-size:27rpx; border-radius:36rpx; }
 button.pill.on { background:#007a69; color:white; }
 button[disabled] { opacity:.55; }
+.error { color:#ac3836; font-weight:600; }
