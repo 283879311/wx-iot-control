@@ -1,3 +1,4 @@
+import {scanGrant} from '../../core/binding'
 import {bindingHint,existingCloud} from '../../core/cloudHint'
 import {servers} from '../../core/servers'
 import {NeedNearby} from '../../core/channel'
@@ -50,7 +51,7 @@ Page({
     if(!d)return
     const target=d.remote,hosts=servers(),hint=bindingHint(d,hosts)
     this.setData({...this.suggestion(hint.endpoint),hosts,keep:c.remembered(key),authorized:c.authorized(key),
-      serverName:hosts.find(s=>s.origin===target?.origin)?.name||'',active:c.ready(key),route:c.label(key),bound:!!target,uuid:target?.uuid||'',
+      serverName:hosts.find(s=>s.origin===target?.origin)?.name||'',active:c.ready(key),route:c.label(key),bound:!!target,uuid:target?.uuid||(!d.brokerStale&&d.broker?.cloud?.uuid)||'',
       demo:c.isDemo(key),remoteEnabled:isDevelopment(),endpoint:hint.endpoint,
       local:c.current?.key===key,brokerInfo:hint.info,hint:hint.tip,
       io:null,message:'',busy:false,updated:'',nearby:false,showGrant:false,secret:''})
@@ -82,22 +83,47 @@ Page({
     const hosts=servers(),hint=bindingHint(d,hosts)
     const local=c.current?.key===key
     this.setData({...this.suggestion(hint.endpoint),hosts,endpoint:hint.endpoint,brokerInfo:hint.info,hint:hint.tip,message,
-      local,active:c.ready(key),route:c.label(key),busy:false,uuid:d.remote?.uuid||''})
+      local,active:c.ready(key),route:c.label(key),busy:false,uuid:d.remote?.uuid||(!d.brokerStale&&d.broker?.cloud?.uuid)||''})
     if(!this.data.active)this.setData({io:null,updated:''})
   },
   toggleGrant(){this.setData({showGrant:!this.data.showGrant,secret:''})},
-  enterEndpoint(e:{detail:{value:string}}){this.setData({suggested:'',suggestedName:'',endpoint:e.detail.value,secret:'',hint:'请核对手动输入的 Web 地址。'})},
-  enterUuid(e:{detail:{value:string}}){this.setData({uuid:e.detail.value})},
+  enterEndpoint(e:{detail:{value:string}}){this.setData({suggested:'',suggestedName:'',endpoint:e.detail.value,uuid:'',secret:'',hint:'请核对手动输入的 Web 地址。'})},
+  enterUuid(e:{detail:{value:string}}){this.setData({uuid:e.detail.value,secret:''})},
   enterKey(e:{detail:{value:string}}){this.setData({secret:e.detail.value})},
+  async scanAuthorization(){
+    const {key,busy,remoteEnabled,keep}=this.data,epoch=this.epoch
+    const d=find(key)
+    if(!d||busy||!remoteEnabled)return
+    if(!d.remote&&c.current?.key!==key){
+      this.setData({message:'请先登录这台设备的蓝牙'});return
+    }
+    this.setData({busy:true,secret:'',message:''})
+    try{
+      const target=d.remote||(d.brokerStale?undefined:d.broker?.cloud)
+      const grant=await scanGrant(target)
+      if(!grant||epoch!==this.epoch)return
+      const endpoint=grant.origin.slice(7)
+      if(!await confirm('确认授权设备',endpoint+' · '+grant.uuid+
+        '。核对后将验证远端身份。'+(keep?'授权会保存在本机。':'授权只在本次使用。')))return
+      if(epoch!==this.epoch)return
+      await this.submitGrant(endpoint,grant.uuid,grant.secret,keep,true)
+    }catch(err){
+      if(epoch===this.epoch)this.setData({message:explain(err)})
+    }finally{if(epoch===this.epoch)this.setData({busy:false})}
+  },
   async authorize(){
     if(this.data.busy)return
-    const {key,uuid,secret,endpoint,keep}=this.data,epoch=this.epoch
+    const {uuid,secret,endpoint,keep}=this.data
+    await this.submitGrant(endpoint,uuid,secret,keep,false)
+  },
+  async submitGrant(endpoint:string,uuid:string,secret:string,keep:boolean,confirmed:boolean){
+    const {key}=this.data,epoch=this.epoch
     if(!endpoint||!uuid.trim()||!secret.trim()){
       this.setData({message:'请补齐 Web 地址、设备 UUID 和单设备 API Key'})
       return
     }
     this.setData({busy:true})
-    if(!this.data.bound&&!await confirm('确认云端地址','请确认 '+endpoint+' 是该设备的 ThingsBoard Web API。确认后将用输入的 Key 核对远程身份。')){
+    if(!confirmed&&!this.data.bound&&!await confirm('确认云端地址','请确认 '+endpoint+' 是该设备的 ThingsBoard Web API。确认后将用输入的 Key 核对远程身份。')){
       if(epoch===this.epoch)this.setData({busy:false})
       return
     }

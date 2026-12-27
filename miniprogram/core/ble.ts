@@ -11,6 +11,7 @@ function call(operation:string, args:Record<string,unknown>={}):Promise<any>{
     ;(wx as any)[operation]({...args,success:resolve,fail:failure})
   })
 }
+export class UnsupportedDomain extends Error {}
 export class Ble {
   private handle=''
   private epoch=0
@@ -53,7 +54,9 @@ export class Ble {
           if(message.ok===true) p.finish(undefined,message.data)
           else {
             const code=message.error?.code
-            if(code==='unauthorized'){
+            if(message.error?.message==='domain_not_supported'||code==='domain_not_supported'){
+              p.finish(new UnsupportedDomain('设备不支持此配置域'))
+            }else if(code==='unauthorized'){
               this.token='';this.expiry=0;this.onExpired()
               p.finish(new Error(message.error?.message==='invalid_credentials'?'账号或密码错误':'登录已失效，请重新认证'))
             }else p.finish(new Error(code==='rate_limited'?'操作过快，请稍后重试':'设备拒绝请求 · '+(code||'未知错误')))

@@ -7,7 +7,8 @@ import {metadata,overview} from './overview'
 import {credential,persist} from './servers'
 import {AccessDenied,Unreachable,rpc,targetFor} from './thingsboard'
 import type {Target,Command} from './thingsboard'
-import {Ble} from './ble'
+import {sameTarget} from './binding'
+import {Ble,UnsupportedDomain} from './ble'
 import type {Nearby} from './ble'
 import {devices,find,remember,remove} from './devices'
 import type {Device} from './devices'
@@ -252,6 +253,8 @@ export class Controller {
     if(!target?.remote||target.pendingIdentity||target.handle||target.deviceId!==item.deviceId||
        (target.uid&&target.uid!==item.uid)||find(item.key)?.remote||this.isDemo(pairKey))
       throw new Error('无法关联，请核对设备身份和已有蓝牙绑定')
+    if(!item.brokerStale&&item.broker?.cloud&&!sameTarget(item.broker.cloud,target.remote))
+      throw new Error('蓝牙设备上报的云端目标与待关联设备不一致')
     return target
   }
   async pairCurrent(key:string){
@@ -270,6 +273,19 @@ export class Controller {
       this.emit()
     })
   }
+  private readLocal(cmd:string,args:Record<string,unknown>){
+    const domains=args.domains
+    if(cmd==='config.get'&&Array.isArray(domains)&&domains.length===1&&domains[0]==='mqtt'&&isDevelopment())
+      return this.brokerConfig()
+    return this.ble.request(cmd,args)
+  }
+  private async brokerConfig(){
+    try{return await this.ble.request('config.get',{domains:['mqtt','cloud']},true,6500)}
+    catch(error){
+      if(!(error instanceof UnsupportedDomain))throw error
+      return this.ble.request('config.get',{domains:['mqtt']},true,4500)
+    }
+  }
   async authenticate(user:string,password:string,pairKey=""){
     return this.task(async()=>{
       const item=this.candidate
@@ -285,11 +301,12 @@ export class Controller {
       let broker
       if(isDevelopment()){
         try{
-          const data=await this.ble.request('config.get',{domains:['mqtt']},true,4500)
-          broker=snapshot(data?.mqtt)
+          const data=await this.brokerConfig()
+          broker=snapshot(data?.mqtt,data?.cloud)
         }catch(_){ /* 旧设备可能拒绝查询，仍允许本地操作 */ }
         if(item!==this.candidate||!this.ble.authenticated)throw new Error('蓝牙会话已结束，请重新登录')
       }
+      if(pairKey&&broker)this.checkPair(pairKey,{...item,broker,brokerStale:false})
       const current=find(pairKey||item.key)
       this.candidate={...item,key:pairKey||item.key,name:current?.name||item.name,
         broker:broker||current?.broker,brokerStale:!broker,confirmedBroker:current?.confirmedBroker}
@@ -334,7 +351,7 @@ export class Controller {
       const remote=grant ? async()=>parse(await this.cloud(grant.target,grant.auth,cmd,args)):undefined
       const local=this.current?.key===key?async()=>{
         this.check(key)
-        const raw=await this.ble.request(cmd,args)
+        const raw=await this.readLocal(cmd,args)
         this.check(key)
         return parse(raw)
       }:undefined
@@ -353,15 +370,15 @@ export class Controller {
   local(key:string,cmd:'config.get'|'config.set'|'network.scan'|'network.tryconnect'|'network.apply'|'operation.get'|'network.cancel'|'network.status',args:Record<string,unknown>={}){
     return this.task(async()=>{
       this.check(key)
-      const data=await this.ble.request(cmd,args)
+      const data=await this.readLocal(cmd,args)
       this.check(key)
       return data
     })
   }
-  private updateBroker(key:string,raw?:unknown){
+  private updateBroker(key:string,raw?:unknown,cloud?:unknown){
     const d=find(key)
     if(!d?.handle)return
-    const broker=snapshot(raw)
+    const broker=snapshot(raw,cloud)
     remember({...d,broker:broker||d.broker,brokerStale:!broker})
   }
   async readBroker(key:string){
@@ -374,7 +391,7 @@ export class Controller {
     try{
       const value=near?await this.local(key,'config.get',args):await this.dispatch(key,'config.get',args,x=>x)
       if(!value?.[domain])throw new Error('设备没有返回此配置')
-      if(capture||(domain==='mqtt'&&this.channels.source(key)==='ble'))this.updateBroker(key,value.mqtt)
+      if(capture||(domain==='mqtt'&&this.channels.source(key)==='ble'))this.updateBroker(key,value.mqtt,value.cloud)
       return value[domain]
     }catch(err){
       if(capture)this.updateBroker(key)

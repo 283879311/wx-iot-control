@@ -36,9 +36,15 @@
       <view class="sub" wx:if="{{brokerInfo}}">{{brokerInfo}}</view>
       <view class="sub" wx:if="{{!bound && endpoint}}">Web API · {{endpoint}}</view>
       <view class="sub">{{hint}}</view>
+      <view class="sub" wx:if="{{!bound && uuid}}">设备 UUID · {{uuid}}</view>
       <button class="primary" wx:if="{{local && suggested}}" bindtap="useExisting" disabled="{{busy}}">关联已有设备「{{suggestedName}}」</button>
       <button class="soft" wx:if="{{local}}" bindtap="importBroker" disabled="{{busy}}">重新读取设备云端配置</button>
-      <button class="soft" bindtap="toggleGrant" disabled="{{busy}}">{{showGrant?'取消':bound?'更新授权':'绑定远程设备'}}</button>
+      <block wx:if="{{(bound || local) && (!authorized || showGrant)}}">
+        <view class="row line"><text>在本机记住此设备授权</text><switch color="#007a69" checked="{{keep}}" bindchange="keepKey" disabled="{{busy}}"/></view>
+      <view class="sub">HTTP 明文测试，仅使用单设备 API Key。请勿填写 MQTT Token 或管理员密钥。</view>
+        <button class="primary" disabled="{{busy}}" bindtap="scanAuthorization">扫描设备授权码</button>
+      </block>
+      <button class="soft" bindtap="toggleGrant" disabled="{{busy}}">{{showGrant?'取消':bound?'更新授权':'手动填写授权'}}</button>
       <block wx:if="{{showGrant}}">
         <picker wx:if="{{hosts.length && !bound}}" mode="selector" range="{{hosts}}" range-key="name" bindchange="choose" disabled="{{busy}}">
         <view class="line row"><text>选择服务器</text><text class="green">从列表选择  ›</text></view>
@@ -47,8 +53,6 @@
         <input placeholder="平台 IPv4:端口（Web API）" value="{{endpoint}}" bindinput="enterEndpoint" disabled="{{bound || busy}}"/>
         <input placeholder="ThingsBoard 设备 UUID" value="{{uuid}}" bindinput="enterUuid" disabled="{{bound || busy}}"/>
         <input password placeholder="单设备 API Key" value="{{secret}}" bindinput="enterKey" maxlength="1024" disabled="{{busy}}"/>
-        <view class="row line"><text>在本机记住此设备授权</text><switch color="#007a69" checked="{{keep}}" bindchange="keepKey" disabled="{{busy}}"/></view>
-      <view class="sub">HTTP 明文测试，仅使用单设备 API Key。请勿填写 MQTT Token 或管理员密钥。</view>
         <button class="primary" bindtap="authorize" disabled="{{busy}}">核对身份并授权</button>
       </block>
     </block>

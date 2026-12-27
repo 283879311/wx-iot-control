@@ -64,9 +64,13 @@ function respond(req){
   if(fault==='lost')return connection({deviceId:'test',connected:false})
   if(fault==='expired')return reply({ok:false,error:{code:'unauthorized',message:'auth_required'}})
   if(cmd==='config.get'){
-    assert.deepEqual(args.domains,['mqtt'])
+    const combined=args.domains.length===2
+    assert.deepEqual(args.domains,combined?['mqtt','cloud']:['mqtt'])
+    if(combined&&fault==='old-domain')return reply({ok:false,error:{code:'invalid_argument',message:'domain_not_supported'}})
     if(fault==='no-config')return reply({ok:false,error:{code:'unsupported'}})
-    return reply({ok:true,data:{mqtt:{mqtt_backend:'tb_selfhost',mqtt_host:'192.0.2.14',
+    const cloud=combined&&fault==='binding'?{provider:'thingsboard',configured:true,api_tls:false,
+      api_host:'192.0.2.27',api_port:8100,binding_version:1,device_uuid:'11111111-1111-4111-8111-111111111111',api_key:'never-store-fixture'}:undefined
+    return reply({ok:true,data:{cloud,mqtt:{mqtt_backend:'tb_selfhost',mqtt_host:'192.0.2.14',
       mqtt_port:21883,mqtt_use_tls:false,connected:false,mqtt_token:'never-store-fixture',mqtt_token_set:true}}})
   }
   if(cmd==='device.status')return reply({ok:true,data:{device_id:device,network:{sta_connected:true},mqtt:{connected:false}}})
